@@ -13,7 +13,7 @@ import { useAccount, useConfig, usePublicClient, useReadContract } from "wagmi";
 import { readContract, signTypedData, simulateContract, waitForTransactionReceipt, writeContract } from "wagmi/actions";
 import { explain } from "@/lib/errors";
 import { useNetwork } from "@/lib/network";
-import { fmt, short } from "@/lib/paybound";
+import { decodeDataUri, fmt, short } from "@/lib/paybound";
 
 type Mode = "gasless" | "standard";
 type Phase = "idle" | "working" | "done" | "error";
@@ -23,16 +23,6 @@ const PROGRESS: Record<Mode, string[]> = {
   gasless: ["Sign the payment in your wallet", "Relayer is submitting the payment", "Confirming on Aevum"],
   standard: ["Approve tUSD8 in your wallet", "Confirm the payment in your wallet", "Confirming on Aevum"],
 };
-
-function decodeDataUri(uri: string): string | null {
-  const m = /^data:text\/plain;base64,(.+)$/.exec(uri);
-  if (!m) return null;
-  try {
-    return decodeURIComponent(escape(atob(m[1])));
-  } catch {
-    return null;
-  }
-}
 
 export default function PayLinkPage() {
   const params = useParams<{ id: string }>();
@@ -388,6 +378,11 @@ export default function PayLinkPage() {
                 </p>
               )}
             </div>
+            {events.data?.document && (
+              <Link className="btn secondary block" href={`/agent?invoice=${params.id}`}>
+                Have the agent pay this
+              </Link>
+            )}
             {isPayee && (
               <button type="button" className="link-btn fine" style={{ alignSelf: "center" }} onClick={onCancel}>
                 Cancel this pay link

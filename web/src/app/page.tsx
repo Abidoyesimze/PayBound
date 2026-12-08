@@ -38,11 +38,11 @@ export default function LandingPage() {
             or manipulative invoice is refused even if the agent is fooled.
           </p>
           <div className="hstack" style={{ gap: 10 }}>
-            <Link className="btn large" href="/pay/new">
-              Create a pay link
+            <Link className="btn large" href="/agent">
+              Try to trick the agent
             </Link>
-            <Link className="btn large secondary" href="/activity">
-              See it live
+            <Link className="btn large secondary" href="/pay/new">
+              Create a pay link
             </Link>
           </div>
           <p className="fine">Live on QDay Aevum testnet · ERC-8004 agent identity · Gasless payments (EIP&#8209;3009)</p>

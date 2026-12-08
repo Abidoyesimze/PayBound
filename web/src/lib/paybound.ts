@@ -76,6 +76,17 @@ export function timeAgo(seconds: number | undefined): string {
   return `${Math.floor(diff / 86400)}d ago`;
 }
 
+/** Decodes the text/plain data: URI a pay link's invoice document is published as; anything else returns null. */
+export function decodeDataUri(uri: string): string | null {
+  const m = /^data:text\/plain;base64,(.+)$/.exec(uri);
+  if (!m) return null;
+  try {
+    return new TextDecoder().decode(Uint8Array.from(atob(m[1]), (c) => c.charCodeAt(0)));
+  } catch {
+    return null;
+  }
+}
+
 /** Reads a base64 data: URI registration file (ERC-8004) into JSON; anything else returns null. */
 export function decodeRegistration(uri: string | undefined): Record<string, unknown> | null {
   if (!uri?.startsWith("data:application/json;base64,")) return null;

@@ -107,8 +107,7 @@ export default function NewPayLinkPage() {
             <div className="stack" style={{ gap: 10 }}>
               <pre className="doc">{created.document}</pre>
               <p className="fine">
-                Its hash is on chain. To have the agent pay it, save the file and run{" "}
-                <code>pnpm --filter agent pay paybound-invoice-{created.id.toString()}.txt</code>
+                Its hash is on chain. Paste it into the <Link href={`/agent?invoice=${created.id}`}>agent chat</Link> to have the agent pay it.
               </p>
             </div>
           </details>

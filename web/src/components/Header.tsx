@@ -9,6 +9,7 @@ import { GitHubIcon } from "./Icons";
 import { useNetwork } from "@/lib/network";
 
 const links = [
+  { href: "/agent", label: "Agent" },
   { href: "/activity", label: "Activity" },
   { href: "/pay/new", label: "Pay links" },
   { href: "/budget", label: "Budgets" },
