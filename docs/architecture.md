@@ -110,6 +110,8 @@ Why it holds up:
 
 Both the CLI and the web chat run the same loop (`agent/src/core.ts`). The agent's key stays on the machine that runs it; the web chat's browser never sees it. Declines send no transaction, so they are logged to `agent/proof/decisions.jsonl` and shown in the Activity feed.
 
+**Whose budget the chat spends.** By default the public demo budget (`MANDATE_ID`): it accepts any payee, so anyone can bill it, and its low caps are enforced by the contract. Any wallet can also open its own budget from `/budget`. Because only an agent's owner can fund a budget for it, that flow registers an ERC-8004 agent for the wallet and binds it to the PayBound agent wallet: the server signs the wallet's EIP-712 consent (`/api/agent/consent`), the user sends `setAgentWallet`, then `openMandate`. To spend that budget from the chat, the owner signs a message over the exact invoice text (no gas); `/api/agent` checks the signer owns the budget and that its agent's wallet is the server's before running Claude.
+
 ## Platform notes
 
 - Aevum testnet: chain 44005, RPC `https://rpc-test.qday.info`, Shanghai EVM (no `MCOPY`/`TLOAD`). Contracts are compiled for `shanghai` with OpenZeppelin 5.1.0, and `make build` runs the kit's opcode check.

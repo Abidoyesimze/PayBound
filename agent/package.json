@@ -11,7 +11,8 @@
     "pay": "tsx --env-file-if-exists=../web/.env src/pay.ts",
     "force-overspend": "tsx --env-file-if-exists=../web/.env src/force-overspend.ts",
     "e2e-relay": "tsx --env-file-if-exists=../web/.env src/e2e-relay.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "open-public-budget": "tsx --env-file-if-exists=../web/.env src/open-public-budget.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.18.0",

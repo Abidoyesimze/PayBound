@@ -2,5 +2,6 @@
   "payBound": "0xC8fE39091F04e4cde7D588d5aa089587632A3B07",
   "agentId": "1",
   "walletBound": true,
-  "mandateId": "1"
+  "mandateId": "1",
+  "publicMandateId": "2"
 }

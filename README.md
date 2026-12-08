@@ -55,10 +55,16 @@ The web app is live at https://paybound-psi.vercel.app and has five pages:
 | Page | For | What you can do |
 |---|---|---|
 | `/` | Everyone | What PayBound is, with a real refused invoice from the testnet run |
-| `/agent` | Agent owners, judges | Paste an invoice (or just a pay link number) and watch Claude check it and pay it or refuse it, step by step |
+| `/agent` | Anyone | Paste an invoice (or just a pay link number) and watch Claude check it and pay it or refuse it, step by step. It spends the public demo budget by default, or your own budget once you have one |
 | `/pay/new`, `/pay/[id]` | Vendors and payers | Create a pay link; pay it gaslessly or the standard way; the vendor rates the agent that paid |
-| `/budget` | Agent owners | Each budget's limits, trust, today's spend; pause, fund, withdraw, approve vendors |
+| `/budget` | Anyone with a wallet | **Create a budget** with your own limits so Claude pays your invoices; pause, fund, withdraw, approve vendors |
 | `/activity`, `/agents/[id]` | Everyone | Live on-chain activity and the agent's ERC-8004 profile and history |
+
+**Try it in 30 seconds, no wallet needed:** open [/agent](https://paybound-psi.vercel.app/agent), click **Fresh invoice** (the demo vendor issues a real 0.05 tUSD8 pay link), then **Send to agent**. Claude pays it from the public demo budget and links the transaction. Then try **Prompt injection** and **Edited after issue**.
+
+**Bill the agent yourself:** create a pay link to your own wallet at `/pay/new` and send its number in the chat. The public budget accepts any payee, so Claude pays you (up to 0.1 tUSD8 per payment, 0.5 a day: the contract's caps are what make an open budget safe).
+
+**Let Claude pay your own invoices:** on `/budget`, click **Create a budget**, set your limits and deposit tUSD8. The first time, your wallet gets its own ERC-8004 agent, run by the PayBound agent wallet (the server signs its consent, you send the transaction). The chat then offers your budget, and your wallet signs each request (no gas), so nobody else can spend it.
 
 **A two-minute demo**
 
@@ -92,6 +98,13 @@ Every transaction below was sent by this repo's scripts or the web app, and is l
 | 14 | Vendor creates pay link (web relay test) | 5191748 | [`0x773d13e2…9818`](https://explorer-test.qday.info/tx/0x773d13e2cf0779f2647fd4a1ea77cb645e4795690d6d190b10a20341ede39818) |
 | 15 | Gasless pay via web /api/relay (pay link #5) | 5191757 | [`0x9f20cb21…afce`](https://explorer-test.qday.info/tx/0x9f20cb2193aef88ae39f27b9d441bc9608fba7cd5a95ef7943b792bfc110afce) |
 | 16 | Claude agent pays pay link #6 (web chat) | 5195664 | [`0x75e1bd43…3f15`](https://explorer-test.qday.info/tx/0x75e1bd430c89cbbcfd8dd86a1272f4903bba4b07f6599cbacd66e6e927f63f15) |
+| 17 | tUSD8: approve public budget deposit | 5203558 | [`0x2618cb22…a8d6`](https://explorer-test.qday.info/tx/0x2618cb220d6381aafeb228ba008dc8f5bae674b50f1c81a3af46821f7296a8d6) |
+| 18 | PayBound: open public demo budget (any payee, 0.1 per payment) | 5203565 | [`0x5f32269f…3bdd`](https://explorer-test.qday.info/tx/0x5f32269f875d99828efaf724e2f01bdb0f3181de821d9849d38fdf211c1d3bdd) |
+| 19 | Claude agent pays pay link #8 (web chat) | 5204059 | [`0x24baa2e9…50db`](https://explorer-test.qday.info/tx/0x24baa2e9ba2982ada8a40c4c91b40ce63190c378fe43846991d4a0c9f1bc50db) |
+| 20 | Claude agent pays pay link #9 (web chat) | 5204103 | [`0x1388a9b5…6778`](https://explorer-test.qday.info/tx/0x1388a9b5d0f64147d9b207bb72f72423a7b298948f923c6b79c0425e04ea6778) |
+| 21 | ERC-8004: a user registers their own agent (create-budget flow) | 5204137 | [`0x0ef5bcf5…622d`](https://explorer-test.qday.info/tx/0x0ef5bcf590f9c4cc390764156780a463b4df4aa938583f7d432ff96f2945622d) |
+| 22 | ERC-8004: user binds the PayBound agent wallet (server-signed consent) | 5204145 | [`0xf39c3fea…8b38`](https://explorer-test.qday.info/tx/0xf39c3fea3c3944ea4c0bec46bfada94cd727108f3f5c62ed7937506f39698b38) |
+| 23 | PayBound: user opens their own budget | 5204156 | [`0x6f335f01…456a`](https://explorer-test.qday.info/tx/0x6f335f014d107fb12cba43b9998d1e6ebb078ccae5a5e2abf540691aa494456a) |
 <!-- proof:end -->
 
 Declines send no transaction, so the agent's decisions, with its reasons, are logged in [agent/proof/decisions.jsonl](agent/proof/decisions.jsonl). Highlights:
@@ -151,6 +164,12 @@ make deploy-aevum ACCOUNT=aevum-deployer    # writes contracts/deployments/44005
 pnpm --filter agent setup-demo
 ```
 
+**Open the public demo budget** the chat uses by default (any payee, low caps), then set `MANDATE_ID` to the id it prints:
+
+```bash
+pnpm --filter agent open-public-budget 1.5
+```
+
 **Run the web app:**
 
 ```bash
@@ -170,7 +189,7 @@ pnpm --filter agent e2e-relay                          # gasless pay through the
 
 - This is testnet software. Use fresh test wallets only.
 - The agent's key stays on the server or machine that runs it. The model sees tool results, never the key.
-- Anyone who can open `/agent` can ask the agent to pay. The contract still limits it to approved vendors and the caps, and the route rate-limits each visitor (6 invoices per 10 minutes) and the whole server (200 a day, `AGENT_DAILY_RUN_LIMIT`), which also caps Claude API spend.
+- Anyone who can open `/agent` can ask the agent to pay from the public demo budget: that budget accepts any payee, so its owner keeps its caps low (0.1 per payment, 0.5 a day) and the contract enforces them. Any other budget needs a fresh signature from its owner over the exact invoice text (checked server-side, valid 10 minutes). The route also rate-limits each visitor (6 invoices per 10 minutes) and the whole server (200 a day, `AGENT_DAILY_RUN_LIMIT`), which also caps Claude API spend.
 - The relayer only submits `payInvoiceWithAuthorization` for open pay links, for the amount read from the chain, and is rate-limited.
 - Rate limits and the decision log live in the server's memory and disk. That fits one long-running server (`next start`); a serverless host needs a shared store.
 - Links in the agent's replies are clickable only when they point at the Aevum explorer, because replies are shaped by untrusted invoices.

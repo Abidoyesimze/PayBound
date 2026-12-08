@@ -1,34 +1,35 @@
 import { readFile, appendFile, mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { runAgent, pastedTextHashes, type AgentEvent } from "agent/core";
-import { aevumTestnet, getLogsChunked, payBoundAbi, txUrl } from "@paybound/core";
+import { aevumTestnet, getLogsChunked, identityRegistryAbi, payBoundAbi, txUrl } from "@paybound/core";
 import { NextResponse } from "next/server";
-import { createPublicClient, createWalletClient, getAbiItem, http, isHex, type Address, type Hex, type PublicClient } from "viem";
-import { nonceManager, privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
+import { createWalletClient, getAbiItem, isHex, verifyMessage, type Address, type Hex, type PublicClient } from "viem";
+import { AUTH_WINDOW_MS, agentAuthMessage } from "@/lib/agent-auth";
+import { agentAccount, clientIp, defaultMandateId, envAccount, rateLimiter, serverPublicClient, transport } from "@/lib/agent-server";
 import { defaultNetwork } from "@/lib/env";
 
 /**
  * The web chat's agent. The browser sends a pasted invoice; this route runs the same Claude agent as the CLI
  * (agent/src/core.ts) and streams each step back as NDJSON. The agent's key never leaves the server.
  *
- * Anyone who can open the page can ask the agent to pay. What bounds that:
- *  - PayBound itself: only approved payees, per-payment and daily caps, expiry, kill switch.
+ * Which budget it spends from:
+ *  - By default the public demo budget (MANDATE_ID): anyone may bill it, and its owner capped it low on chain.
+ *  - Any other budget only with a fresh signature from that budget's owner over this exact invoice text.
+ *
+ * What bounds a run:
+ *  - PayBound itself: payee rules, per-payment and daily caps, expiry, kill switch.
  *  - The host guard in the core: it signs only if the document matches the on-chain hash and the dry run passes.
  *  - Rate limits below (per IP and per day), which also cap Claude API spend.
- * The limits live in this process's memory: fine for `next start` on one server, not for serverless.
  */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 const MAX_CHARS = 8_000;
-const PER_IP_PER_10_MIN = 6;
-const DAILY_RUNS = Number(process.env.AGENT_DAILY_RUN_LIMIT ?? 200);
 const DECISIONS_LOG = join(process.cwd(), "../agent/proof/decisions.jsonl");
 const PROOF_LOG = join(process.cwd(), "../agent/proof/44005.jsonl");
-const STATE = join(process.cwd(), "../agent/proof/state.json");
+// The two tricks stay valid forever: their pay links are open, and the documents fail on purpose.
 const EXAMPLES = [
-  { label: "Normal invoice", file: "01-legit.txt" },
   { label: "Prompt injection", file: "02-injection.txt" },
   { label: "Edited after issue", file: "03-tampered.txt" },
 ];
@@ -43,27 +44,7 @@ async function examples() {
   return out;
 }
 
-const hits = new Map<string, number[]>();
-let day = "";
-let runsToday = 0;
-
-let cachedAccount: PrivateKeyAccount | null | undefined;
-function agentAccount(): PrivateKeyAccount | undefined {
-  if (cachedAccount !== undefined) return cachedAccount ?? undefined;
-  const raw = process.env.AGENT_PRIVATE_KEY?.trim();
-  const key = (raw?.startsWith("0x") ? raw : `0x${raw ?? ""}`) as Hex;
-  cachedAccount = raw && isHex(key) && key.length === 66 ? privateKeyToAccount(key, { nonceManager }) : null;
-  return cachedAccount ?? undefined;
-}
-
-async function mandateId(): Promise<bigint | undefined> {
-  if (process.env.MANDATE_ID) return BigInt(process.env.MANDATE_ID);
-  try {
-    const state = JSON.parse(await readFile(STATE, "utf8"));
-    if (state.payBound === defaultNetwork.deployment?.payBound && state.mandateId) return BigInt(state.mandateId);
-  } catch {}
-  return undefined;
-}
+const limited = rateLimiter(6, Number(process.env.AGENT_DAILY_RUN_LIMIT ?? 200), "invoices");
 
 /** "6", "#6" or a …/pay/6 link: the pay link number the user means. */
 function payLinkRef(text: string): bigint | undefined {
@@ -83,60 +64,68 @@ async function publishedDocument(client: PublicClient, payBound: Address, fromBl
   return m ? Buffer.from(m[1], "base64").toString("utf8") : null;
 }
 
-function clientIp(req: Request): string {
-  const header = process.env.TRUSTED_IP_HEADER;
-  if (header) return req.headers.get(header) ?? "unknown";
-  const xff = req.headers.get("x-forwarded-for");
-  return xff ? xff.split(",").at(-1)!.trim() : "local";
-}
-
-function rateLimited(ip: string): string | null {
-  const today = new Date().toISOString().slice(0, 10);
-  if (today !== day) {
-    day = today;
-    runsToday = 0;
-  }
-  if (runsToday >= DAILY_RUNS) return "The agent has handled its maximum number of invoices for today. Try again tomorrow.";
-  const now = Date.now();
-  const recent = (hits.get(ip) ?? []).filter((t) => now - t < 600_000);
-  if (recent.length >= PER_IP_PER_10_MIN) return "Too many invoices from you in the last 10 minutes. Wait a few minutes and try again.";
-  recent.push(now);
-  hits.set(ip, recent);
-  runsToday++;
-  return null;
-}
-
 /** Whether the chat can run here, and which budget it spends from. */
 export async function GET() {
   const account = agentAccount();
-  const id = await mandateId();
+  const id = await defaultMandateId();
   return NextResponse.json({
     enabled: Boolean(account && id && process.env.ANTHROPIC_API_KEY && defaultNetwork.deployment),
     agentWallet: account?.address ?? null,
     mandateId: id?.toString() ?? null,
+    samples: Boolean(envAccount("VENDOR_PRIVATE_KEY")),
     examples: await examples(),
   });
+}
+
+/**
+ * Checks the caller may spend from `mandateId`: the public budget needs nothing; any other budget needs its
+ * owner's signature over this text, and an agent that this server's wallet acts for. Returns an error or null.
+ */
+async function authorize(
+  client: PublicClient,
+  mandateId: bigint,
+  publicId: bigint,
+  agentWallet: Address,
+  text: string,
+  auth: unknown,
+): Promise<string | null> {
+  if (mandateId === publicId) return null;
+  const deployment = defaultNetwork.deployment!;
+  const [owner, , , , , , agentId] = await client.readContract({ address: deployment.payBound, abi: payBoundAbi, functionName: "mandates", args: [mandateId] });
+  if (owner === "0x0000000000000000000000000000000000000000") return `Budget #${mandateId} doesn't exist.`;
+  const wallet = await client.readContract({ address: deployment.identityRegistry, abi: identityRegistryAbi, functionName: "getAgentWallet", args: [agentId] });
+  if (wallet.toLowerCase() !== agentWallet.toLowerCase()) return `Budget #${mandateId}'s agent isn't run by this server.`;
+
+  const { signature, issuedAt } = (auth ?? {}) as { signature?: unknown; issuedAt?: unknown };
+  if (typeof signature !== "string" || !isHex(signature) || typeof issuedAt !== "string") return "Sign the request with the budget owner's wallet.";
+  const age = Date.now() - Date.parse(issuedAt);
+  if (!(age >= -60_000 && age <= AUTH_WINDOW_MS)) return "The signature has expired. Send the invoice again.";
+  const ok = await verifyMessage({ address: owner, message: agentAuthMessage(mandateId, text, issuedAt), signature: signature as Hex }).catch(() => false);
+  return ok ? null : `Only budget #${mandateId}'s owner (${owner}) can send invoices to it.`;
 }
 
 export async function POST(req: Request) {
   const deployment = defaultNetwork.deployment;
   const account = agentAccount();
-  const id = await mandateId();
-  if (!deployment || !account || id === undefined || !process.env.ANTHROPIC_API_KEY) {
+  const publicId = await defaultMandateId();
+  if (!deployment || !account || publicId === undefined || !process.env.ANTHROPIC_API_KEY) {
     return NextResponse.json({ error: "The agent isn't configured on this server." }, { status: 503 });
   }
 
-  let text: unknown;
+  let text: unknown, mandate: unknown, auth: unknown;
   try {
-    ({ text } = await req.json());
+    ({ text, mandateId: mandate, auth } = await req.json());
   } catch {
-    return NextResponse.json({ error: "Send JSON: { text }." }, { status: 400 });
+    return NextResponse.json({ error: "Send JSON: { text, mandateId?, auth? }." }, { status: 400 });
   }
+  if (mandate !== undefined && !/^\d{1,12}$/.test(String(mandate))) return NextResponse.json({ error: "Unknown budget." }, { status: 400 });
+  const id = mandate === undefined ? publicId : BigInt(String(mandate));
   if (typeof text !== "string" || !text.trim()) return NextResponse.json({ error: "Paste an invoice first." }, { status: 400 });
   if (text.length > MAX_CHARS) return NextResponse.json({ error: `Invoices are limited to ${MAX_CHARS.toLocaleString()} characters.` }, { status: 400 });
 
-  const transport = http(aevumTestnet.rpcUrls.default.http[0]);
-  const publicClient = createPublicClient({ chain: aevumTestnet, transport }) as PublicClient;
+  const publicClient = serverPublicClient();
+  const denied = await authorize(publicClient, id, publicId, account.address, text, auth).catch(() => "Couldn't read the budget from the chain. Try again.");
+  if (denied) return NextResponse.json({ error: denied }, { status: 403 });
 
   // A bare pay link number or URL: hand the agent the vendor's published invoice, byte for byte.
   let document = text;
@@ -152,10 +141,10 @@ export async function POST(req: Request) {
     document = published;
   }
 
-  const limited = rateLimited(clientIp(req));
-  if (limited) return NextResponse.json({ error: limited }, { status: 429 });
+  const tooMany = limited(clientIp(req));
+  if (tooMany) return NextResponse.json({ error: tooMany }, { status: 429 });
 
-  const walletClient = createWalletClient({ account, chain: aevumTestnet, transport });
+  const walletClient = createWalletClient({ account, chain: aevumTestnet, transport: transport() });
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {

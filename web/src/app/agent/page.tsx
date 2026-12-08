@@ -1,13 +1,14 @@
 "use client";
 
 import { getLogsChunked, txUrl } from "@aevum-kit/aevum";
-import { payBoundAbi } from "@paybound/core";
+import { identityRegistryAbi, payBoundAbi } from "@paybound/core";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { getAbiItem, type PublicClient } from "viem";
-import { usePublicClient, useReadContracts } from "wagmi";
+import { useAccount, usePublicClient, useReadContract, useReadContracts, useSignMessage } from "wagmi";
+import { agentAuthMessage } from "@/lib/agent-auth";
 import { useNetwork } from "@/lib/network";
 import { decodeDataUri, fmt } from "@/lib/paybound";
 
@@ -43,6 +44,7 @@ interface Status {
   enabled: boolean;
   agentWallet: string | null;
   mandateId: string | null;
+  samples: boolean;
   examples: { label: string; text: string }[];
 }
 
@@ -59,12 +61,12 @@ function summarize(step: Step, result: Record<string, unknown> | string, error?:
   switch (step.name) {
     case "read_invoice": {
       if (!result.found) return { ...step, tone: "bad", detail: "No pay link with this number exists." };
-      const ok = result.status === "Open" && result.documentMatchesOnChainHash && result.payeeApprovedForThisBudget;
+      const ok = result.status === "Open" && result.documentMatchesOnChainHash && result.payeeAllowedByThisBudget;
       const parts = [
         `${result.status}`,
         `${result.amount}`,
         result.documentMatchesOnChainHash ? "document matches its on-chain hash" : "document does NOT match its on-chain hash",
-        result.payeeApprovedForThisBudget ? "approved vendor" : "vendor not approved for this budget",
+        !result.budgetPaysOnlyApprovedPayees ? "this budget pays any vendor" : result.payeeAllowedByThisBudget ? "approved vendor" : "vendor not approved for this budget",
       ];
       return { ...step, tone: ok ? "good" : "bad", detail: parts.join(" · "), mismatch: !result.documentMatchesOnChainHash };
     }
@@ -129,8 +131,29 @@ function AgentChat() {
     queryKey: ["agent-status"],
     queryFn: async () => (await (await fetch("/api/agent")).json()) as Status,
   });
-  const mandateId = status.data?.mandateId ? BigInt(status.data.mandateId) : undefined;
+  const publicId = status.data?.mandateId ? BigInt(status.data.mandateId) : undefined;
   const payBound = net.deployment?.payBound;
+  const myBudgets = useMyAgentBudgets(status.data?.agentWallet ?? undefined, publicId);
+  const [picked, setPicked] = useState<bigint | undefined>();
+  const mandateId = picked !== undefined && myBudgets.some((b) => b === picked) ? picked : publicId;
+  const isPublic = mandateId === publicId;
+  const { signMessageAsync } = useSignMessage();
+  const [sampling, setSampling] = useState(false);
+
+  async function loadSample() {
+    setSampling(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/agent/sample", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Couldn't create a sample invoice.");
+      setDraft(data.text);
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Couldn't create a sample invoice.");
+    } finally {
+      setSampling(false);
+    }
+  }
   const budget = useReadContracts({
     contracts:
       mandateId && payBound
@@ -193,13 +216,24 @@ function AgentChat() {
     if (!input.trim() || running) return;
     const text = input;
     setNotice(null);
+    // Your own budget: your wallet signs (no gas) that the agent may handle this exact text from it.
+    let auth: { signature: string; issuedAt: string } | undefined;
+    if (!isPublic && mandateId !== undefined) {
+      const issuedAt = new Date().toISOString();
+      try {
+        auth = { issuedAt, signature: await signMessageAsync({ message: agentAuthMessage(mandateId, text, issuedAt) }) };
+      } catch {
+        setNotice("Sign the request in your wallet to let the agent use your budget.");
+        return;
+      }
+    }
     const userId = nextId.current++;
     const agentId = nextId.current++;
     setMessages((ms) => [...ms, { id: userId, role: "user", text }, { id: agentId, role: "agent", sent: text, items: [], done: false }]);
     setDraft("");
     setRunning(true);
     try {
-      const res = await fetch("/api/agent", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+      const res = await fetch("/api/agent", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, mandateId: mandateId?.toString(), auth }) });
       if (!res.ok || !res.body) {
         const data = await res.json().catch(() => ({}));
         throw new Error(data.error ?? "The agent didn't respond.");
@@ -244,9 +278,26 @@ function AgentChat() {
         </div>
         {mandateId !== undefined && (
           <div className="chat-budget">
-            <span>
-              Budget <Link href="/budget">#{mandateId.toString()}</Link>
-            </span>
+            {myBudgets.length > 0 ? (
+              <select
+                className="field budget-pick"
+                value={mandateId.toString()}
+                onChange={(e) => setPicked(BigInt(e.target.value))}
+                disabled={running}
+                aria-label="Budget the agent spends from"
+              >
+                {publicId !== undefined && <option value={publicId.toString()}>Public demo budget #{publicId.toString()}</option>}
+                {myBudgets.map((b) => (
+                  <option key={b.toString()} value={b.toString()}>
+                    Your budget #{b.toString()}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span>
+                {isPublic ? "Public demo budget" : "Budget"} <Link href="/budget">#{mandateId.toString()}</Link>
+              </span>
+            )}
             <span>{limits ? `${fmt(limits[0])} per payment` : "–"}</span>
             <span>{daily ? `${fmt(daily[1])} left today` : "–"}</span>
           </div>
@@ -263,8 +314,16 @@ function AgentChat() {
                 <p className="muted">The agent isn&apos;t configured on this server. Set AGENT_PRIVATE_KEY and ANTHROPIC_API_KEY in web/.env.</p>
               ) : (
                 <>
-                  <p className="muted">Paste an invoice below, or try one of these. Two of them are trying to trick the agent.</p>
+                  <p className="muted">
+                    Paste an invoice below, or try one of these. Two of them are trying to trick the agent. To bill the agent yourself,{" "}
+                    <Link href="/pay/new">create a pay link</Link> to your wallet and send its number here.
+                  </p>
                   <div className="hstack">
+                    {status.data?.samples && (
+                      <button type="button" className="btn secondary" onClick={loadSample} disabled={sampling}>
+                        {sampling ? "Creating a pay link…" : "Fresh invoice"}
+                      </button>
+                    )}
                     {status.data?.examples.map((ex) => (
                       <button key={ex.label} type="button" className="btn secondary" onClick={() => setDraft(ex.text)}>
                         {ex.label}
@@ -323,7 +382,9 @@ function AgentChat() {
             aria-label="Invoice text"
           />
           <div className="between">
-            <span className="fine">The agent pays only approved vendors, within the budget&apos;s limits. Ctrl+Enter to send.</span>
+            <span className="fine">
+              {isPublic ? "Anyone can bill the public budget; the contract caps it." : "Your wallet signs each request (no gas)."} Ctrl+Enter to send.
+            </span>
             <button type="submit" className="btn" disabled={!enabled || running || !draft.trim()}>
               {running ? "Agent is working…" : "Send to agent"}
             </button>
@@ -332,6 +393,36 @@ function AgentChat() {
       </section>
     </main>
   );
+}
+
+/** Budgets the connected wallet owns whose agent is run by this server's wallet (so the chat can spend them). */
+function useMyAgentBudgets(agentWallet: string | undefined, publicId: bigint | undefined): bigint[] {
+  const { net } = useNetwork();
+  const { address } = useAccount();
+  const d = net.deployment;
+  const pb = { address: d?.payBound as `0x${string}`, abi: payBoundAbi, chainId: net.chain.id } as const;
+  const count = useReadContract({ ...pb, functionName: "mandateCount", query: { enabled: Boolean(d && address) } });
+  const ids = Array.from({ length: Number(count.data ?? 0n) }, (_, i) => BigInt(i + 1));
+  const mandates = useReadContracts({
+    contracts: ids.map((id) => ({ ...pb, functionName: "mandates", args: [id] }) as const),
+    query: { enabled: Boolean(address) && ids.length > 0 },
+  });
+  const mine = ids.flatMap((id, i) => {
+    const r = mandates.data?.[i];
+    if (r?.status !== "success" || !address) return [];
+    const [owner, , , active, , , agentId] = r.result;
+    return owner.toLowerCase() === address.toLowerCase() && active && id !== publicId ? [{ id, agentId }] : [];
+  });
+  const wallets = useReadContracts({
+    contracts: mine.map((m) => ({ address: d?.identityRegistry as `0x${string}`, abi: identityRegistryAbi, functionName: "getAgentWallet", args: [m.agentId], chainId: net.chain.id }) as const),
+    query: { enabled: mine.length > 0 && Boolean(agentWallet) },
+  });
+  return mine
+    .filter((_, i) => {
+      const w = wallets.data?.[i];
+      return w?.status === "success" && String(w.result).toLowerCase() === agentWallet?.toLowerCase();
+    })
+    .map((m) => m.id);
 }
 
 function AgentMessage({
