@@ -64,7 +64,7 @@ contract AevumForkTest is Test {
         TUSD8.approve(address(pb), 50e6);
         address[] memory payees = new address[](1);
         payees[0] = vendor;
-        uint256 mandateId = pb.openMandate(agentId, 10e6, 20e6, 15_000, true, 50e6, payees);
+        uint256 mandateId = pb.openMandate(agentId, 10e6, 20e6, 15_000, true, uint64(block.timestamp + 1 days), 50e6, payees);
         vm.stopPrank();
 
         vm.prank(vendor);

@@ -414,6 +414,11 @@ export const payBoundAbi = [
         "internalType": "uint64"
       },
       {
+        "name": "validUntil",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
         "name": "active",
         "type": "bool",
         "internalType": "bool"
@@ -484,6 +489,11 @@ export const payBoundAbi = [
         "name": "payeeAllowlist",
         "type": "bool",
         "internalType": "bool"
+      },
+      {
+        "name": "validUntil",
+        "type": "uint64",
+        "internalType": "uint64"
       },
       {
         "name": "deposit",
@@ -666,6 +676,24 @@ export const payBoundAbi = [
         "name": "approved",
         "type": "bool",
         "internalType": "bool"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "setValidUntil",
+    "inputs": [
+      {
+        "name": "mandateId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "validUntil",
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ],
     "outputs": [],
@@ -914,6 +942,25 @@ export const payBoundAbi = [
   },
   {
     "type": "event",
+    "name": "MandateExpiry",
+    "inputs": [
+      {
+        "name": "mandateId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "validUntil",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "MandateFunded",
     "inputs": [
       {
@@ -1019,6 +1066,12 @@ export const payBoundAbi = [
         "type": "bool",
         "indexed": false,
         "internalType": "bool"
+      },
+      {
+        "name": "validUntil",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
       }
     ],
     "anonymous": false
@@ -1115,6 +1168,11 @@ export const payBoundAbi = [
   {
     "type": "error",
     "name": "InvalidScore",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "InvalidValidUntil",
     "inputs": []
   },
   {

@@ -44,7 +44,7 @@ contract PayBoundTest is Test {
         address[] memory payees = new address[](1);
         payees[0] = vendor;
         // 50 per payment, 100 a day, boost up to 2x, allowlist on, 300 deposited
-        mandateId = pb.openMandate(agentId, 50 * USD, 100 * USD, 20_000, true, 300 * USD, payees);
+        mandateId = pb.openMandate(agentId, 50 * USD, 100 * USD, 20_000, true, uint64(block.timestamp + 30 days), 300 * USD, payees);
         vm.stopPrank();
     }
 
@@ -165,17 +165,17 @@ contract PayBoundTest is Test {
     function test_OnlyAgentOwnerCanOpenMandate() public {
         vm.prank(stranger);
         vm.expectRevert(PayBound.NotAgentOwner.selector);
-        pb.openMandate(agentId, 1, 1, 10_000, false, 0, new address[](0));
+        pb.openMandate(agentId, 1, 1, 10_000, false, uint64(block.timestamp + 1 days), 0, new address[](0));
     }
 
     function test_RejectsBadLimits() public {
         vm.startPrank(owner);
         vm.expectRevert(PayBound.InvalidLimits.selector);
-        pb.openMandate(agentId, 0, 1, 10_000, false, 0, new address[](0));
+        pb.openMandate(agentId, 0, 1, 10_000, false, uint64(block.timestamp + 1 days), 0, new address[](0));
         vm.expectRevert(PayBound.InvalidLimits.selector);
-        pb.openMandate(agentId, 2, 1, 10_000, false, 0, new address[](0));
+        pb.openMandate(agentId, 2, 1, 10_000, false, uint64(block.timestamp + 1 days), 0, new address[](0));
         vm.expectRevert(PayBound.InvalidLimits.selector);
-        pb.openMandate(agentId, 1, 1, 30_001, false, 0, new address[](0));
+        pb.openMandate(agentId, 1, 1, 30_001, false, uint64(block.timestamp + 1 days), 0, new address[](0));
         vm.stopPrank();
     }
 
@@ -186,7 +186,7 @@ contract PayBoundTest is Test {
 
         vm.prank(owner);
         pb.withdrawMandate(mandateId, 100 * USD);
-        (,,,,,, uint256 balance,,,) = pb.mandates(mandateId);
+        (,,,,,,, uint256 balance,,,) = pb.mandates(mandateId);
         assertEq(balance, 200 * USD);
         assertEq(token.balanceOf(owner), 800 * USD);
 
@@ -203,7 +203,7 @@ contract PayBoundTest is Test {
         emit PayBound.AgentPaid(id, mandateId, agentId, vendor, 40 * USD, keccak256("reason"));
         _agentPay(id);
         assertEq(token.balanceOf(vendor), 40 * USD);
-        (,,,,,, uint256 balance,,,) = pb.mandates(mandateId);
+        (,,,,,,, uint256 balance,,,) = pb.mandates(mandateId);
         assertEq(balance, 260 * USD);
         (uint256 spent, uint256 remaining) = pb.dailyRemaining(mandateId);
         assertEq(spent, 40 * USD);
@@ -240,6 +240,27 @@ contract PayBoundTest is Test {
         _expectRefusal(id, PayBound.Refusal.OverDailyCap);
         vm.warp(block.timestamp + 1 days);
         _agentPay(id);
+    }
+
+    function test_MandateExpiry() public {
+        uint256 id = _invoice(vendor, 1 * USD);
+        vm.warp(block.timestamp + 30 days + 1);
+        _expectRefusal(id, PayBound.Refusal.MandateExpired);
+        vm.prank(owner);
+        pb.setValidUntil(mandateId, uint64(block.timestamp + 1 days));
+        _agentPay(id);
+
+        // owner can still withdraw from an expired mandate
+        vm.prank(owner);
+        pb.setValidUntil(mandateId, 0);
+        vm.prank(owner);
+        pb.withdrawMandate(mandateId, 10 * USD);
+    }
+
+    function test_OpenMandateNeedsFutureExpiry() public {
+        vm.prank(owner);
+        vm.expectRevert(PayBound.InvalidValidUntil.selector);
+        pb.openMandate(agentId, 1, 1, 10_000, false, uint64(block.timestamp), 0, new address[](0));
     }
 
     function test_KillSwitch() public {

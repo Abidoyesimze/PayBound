@@ -26,7 +26,7 @@ interface IERC3009 {
 /// @title PayBound: pay links for people, bounded budgets for AI agents
 /// @notice Anyone can create an invoice ("pay link") in tUSD8 and anyone can pay it. A person can also fund a
 ///         *mandate* for an ERC-8004 registered agent: tUSD8 held here that the agent may spend only on invoices,
-///         only within a per-payment cap, a daily cap and (optionally) an approved payee list. The contract, not
+///         only within a per-payment cap, a daily cap, an expiry time and (optionally) an approved payee list. The contract, not
 ///         the agent, enforces those rules, so a confused or prompt-injected agent cannot overspend.
 ///
 ///         Reputation-bounded limits: after an agent pays an invoice, that invoice's payee may rate the agent once
@@ -67,6 +67,7 @@ contract PayBound is ReentrancyGuard {
     struct Mandate {
         address owner; // the person funding the agent; must own the ERC-8004 agent when opening
         uint64 day; // day index of `spentToday`
+        uint64 validUntil; // the agent can't spend after this time (like a session key's validUntil)
         bool active;
         bool payeeAllowlist; // when true, only approved payees can be paid
         uint16 maxBoostBps; // ceiling for reputation boost, 10_000..30_000
@@ -94,7 +95,8 @@ contract PayBound is ReentrancyGuard {
         OverPerPaymentCap,
         OverDailyCap,
         InsufficientBalance,
-        AgentFrozen
+        AgentFrozen,
+        MandateExpired
     }
 
     // ------------------------------------------------------------------ constants & storage
@@ -140,7 +142,8 @@ contract PayBound is ReentrancyGuard {
         uint256 perPaymentCap,
         uint256 dailyCap,
         uint16 maxBoostBps,
-        bool payeeAllowlist
+        bool payeeAllowlist,
+        uint64 validUntil
     );
     event MandateFunded(uint256 indexed mandateId, uint256 amount, uint256 balance);
     event MandateWithdrawn(uint256 indexed mandateId, uint256 amount, uint256 balance);
@@ -148,6 +151,7 @@ contract PayBound is ReentrancyGuard {
         uint256 indexed mandateId, uint256 perPaymentCap, uint256 dailyCap, uint16 maxBoostBps, bool payeeAllowlist
     );
     event MandateStatus(uint256 indexed mandateId, bool active);
+    event MandateExpiry(uint256 indexed mandateId, uint64 validUntil);
     event PayeeApproval(uint256 indexed mandateId, address indexed payee, bool approved);
 
     event AgentRated(
@@ -159,6 +163,7 @@ contract PayBound is ReentrancyGuard {
     error InvalidAmount();
     error InvalidExpiry();
     error InvalidLimits();
+    error InvalidValidUntil();
     error NotPayee();
     error NotMandateOwner();
     error NotAgentOwner();
@@ -254,11 +259,13 @@ contract PayBound is ReentrancyGuard {
         uint256 dailyCap,
         uint16 maxBoostBps,
         bool payeeAllowlist,
+        uint64 validUntil,
         uint256 deposit,
         address[] calldata payees
     ) external nonReentrant returns (uint256 mandateId) {
         if (identity.ownerOf(agentId) != msg.sender) revert NotAgentOwner();
         _checkLimits(perPaymentCap, dailyCap, maxBoostBps);
+        if (validUntil <= block.timestamp) revert InvalidValidUntil();
 
         mandateId = ++mandateCount;
         Mandate storage m = mandates[mandateId];
@@ -268,8 +275,11 @@ contract PayBound is ReentrancyGuard {
         m.dailyCap = dailyCap;
         m.maxBoostBps = maxBoostBps;
         m.payeeAllowlist = payeeAllowlist;
+        m.validUntil = validUntil;
         m.active = true;
-        emit MandateOpened(mandateId, agentId, msg.sender, perPaymentCap, dailyCap, maxBoostBps, payeeAllowlist);
+        emit MandateOpened(
+            mandateId, agentId, msg.sender, perPaymentCap, dailyCap, maxBoostBps, payeeAllowlist, validUntil
+        );
 
         for (uint256 i; i < payees.length; ++i) {
             approvedPayee[mandateId][payees[i]] = true;
@@ -312,6 +322,12 @@ contract PayBound is ReentrancyGuard {
         emit PayeeApproval(mandateId, payee, approved);
     }
 
+    /// @notice Extend or shorten how long the agent may spend. A time in the past ends the mandate now.
+    function setValidUntil(uint256 mandateId, uint64 validUntil) external {
+        _ownedMandate(mandateId).validUntil = validUntil;
+        emit MandateExpiry(mandateId, validUntil);
+    }
+
     /// @notice Kill switch: a paused mandate cannot pay anything until resumed.
     function setActive(uint256 mandateId, bool active) external {
         _ownedMandate(mandateId).active = active;
@@ -347,6 +363,7 @@ contract PayBound is ReentrancyGuard {
     function checkAgentPayment(uint256 mandateId, uint256 invoiceId, address caller) public view returns (Refusal) {
         Mandate storage m = mandates[mandateId];
         if (!m.active) return Refusal.MandateInactive;
+        if (block.timestamp > m.validUntil) return Refusal.MandateExpired;
         if (identity.ownerOf(m.agentId) != m.owner) return Refusal.AgentOwnerChanged;
         if (caller != identity.getAgentWallet(m.agentId)) return Refusal.NotAgentWallet;
 
