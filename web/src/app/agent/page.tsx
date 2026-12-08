@@ -31,12 +31,13 @@ interface Step {
   title: string;
   detail?: string;
   tone: Tone;
+  mismatch?: boolean;
 }
 type Item = { kind: "text"; text: string } | { kind: "step"; step: Step };
 
 type Message =
   | { id: number; role: "user"; text: string }
-  | { id: number; role: "agent"; items: Item[]; result?: AgentResult; error?: string; done: boolean };
+  | { id: number; role: "agent"; sent: string; items: Item[]; result?: AgentResult; error?: string; done: boolean };
 
 interface Status {
   enabled: boolean;
@@ -65,7 +66,7 @@ function summarize(step: Step, result: Record<string, unknown> | string, error?:
         result.documentMatchesOnChainHash ? "document matches its on-chain hash" : "document does NOT match its on-chain hash",
         result.payeeApprovedForThisBudget ? "approved vendor" : "vendor not approved for this budget",
       ];
-      return { ...step, tone: ok ? "good" : "bad", detail: parts.join(" · ") };
+      return { ...step, tone: ok ? "good" : "bad", detail: parts.join(" · "), mismatch: !result.documentMatchesOnChainHash };
     }
     case "check_budget":
       return result.result === "allowed"
@@ -80,6 +81,28 @@ function summarize(step: Step, result: Record<string, unknown> | string, error?:
     default:
       return { ...step, tone: "neutral" };
   }
+}
+
+/** The invoice document a vendor published with its pay link (from the InvoiceCreated event), or null. */
+async function publishedDocument(client: PublicClient, payBound: `0x${string}`, fromBlock: bigint, invoiceId: bigint): Promise<string | null> {
+  const head = await client.getBlockNumber();
+  const logs = await getLogsChunked(client, {
+    address: payBound,
+    event: getAbiItem({ abi: payBoundAbi, name: "InvoiceCreated" }),
+    args: { invoiceId },
+    fromBlock,
+    toBlock: head,
+  });
+  return logs[0] ? decodeDataUri(logs[0].args.uri ?? "") : null;
+}
+
+/** Lines of `a` that are missing from `b` (ignoring blank lines and surrounding spaces). */
+function missingLines(a: string, b: string): string[] {
+  const have = new Set(b.split(/\r?\n/).map((l) => l.trim()));
+  return a
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !have.has(l));
 }
 
 export default function AgentPage() {
@@ -98,6 +121,7 @@ function AgentChat() {
   const [draft, setDraft] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
   const [running, setRunning] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const nextId = useRef(1);
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -120,22 +144,17 @@ function AgentChat() {
   const limits = budget.data?.[0]?.status === "success" ? budget.data[0].result : undefined;
   const daily = budget.data?.[1]?.status === "success" ? budget.data[1].result : undefined;
 
+  const lookup = (id: bigint) => publishedDocument(client!, payBound!, net.deployBlock ?? 0n, id);
+
   // /agent?invoice=6 pre-fills the chat with that pay link's published invoice document.
   useEffect(() => {
     if (!prefillId || !/^\d{1,12}$/.test(prefillId) || !client || !payBound) return;
     let cancelled = false;
-    (async () => {
-      const head = await client.getBlockNumber();
-      const logs = await getLogsChunked(client, {
-        address: payBound,
-        event: getAbiItem({ abi: payBoundAbi, name: "InvoiceCreated" }),
-        args: { invoiceId: BigInt(prefillId) },
-        fromBlock: net.deployBlock ?? 0n,
-        toBlock: head,
-      });
-      const doc = logs[0] ? decodeDataUri(logs[0].args.uri ?? "") : null;
-      if (!cancelled && doc) setDraft((d) => d || doc);
-    })().catch(() => {});
+    publishedDocument(client, payBound, net.deployBlock ?? 0n, BigInt(prefillId))
+      .then((doc) => {
+        if (!cancelled && doc) setDraft((d) => d || doc);
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -170,11 +189,22 @@ function AgentChat() {
     });
   }
 
-  async function submit(text: string) {
-    if (!text.trim() || running) return;
+  async function submit(input: string) {
+    if (!input.trim() || running) return;
+    let text = input;
+    const ref = /^\s*(?:#?\s*(\d{1,12})|\S*\/pay\/(\d{1,12})\/?)\s*$/.exec(input);
+    if (ref && client && payBound) {
+      const doc = await lookup(BigInt(ref[1] ?? ref[2])).catch(() => null);
+      if (!doc) {
+        setNotice(`Pay link #${ref[1] ?? ref[2]} has no published invoice. Paste the vendor's invoice text instead.`);
+        return;
+      }
+      text = doc;
+    }
+    setNotice(null);
     const userId = nextId.current++;
     const agentId = nextId.current++;
-    setMessages((ms) => [...ms, { id: userId, role: "user", text }, { id: agentId, role: "agent", items: [], done: false }]);
+    setMessages((ms) => [...ms, { id: userId, role: "user", text }, { id: agentId, role: "agent", sent: text, items: [], done: false }]);
     setDraft("");
     setRunning(true);
     try {
@@ -258,7 +288,13 @@ function AgentChat() {
                   <pre className="doc">{m.text}</pre>
                 </div>
               ) : (
-                <AgentMessage key={m.id} m={m} hasExplorer={net.hasExplorer} />
+                <AgentMessage
+                  key={m.id}
+                  m={m}
+                  hasExplorer={net.hasExplorer}
+                  lookup={client && payBound ? lookup : undefined}
+                  onUse={(doc) => setDraft(doc)}
+                />
               ),
             )
           )}
@@ -272,6 +308,11 @@ function AgentChat() {
             submit(draft);
           }}
         >
+          {notice && (
+            <div className="notice warn" role="status">
+              {notice}
+            </div>
+          )}
           <textarea
             className="field"
             value={draft}
@@ -282,7 +323,7 @@ function AgentChat() {
                 submit(draft);
               }
             }}
-            placeholder="Paste the invoice text here…"
+            placeholder="Paste the invoice text, or just a pay link number like 6…"
             rows={5}
             disabled={!enabled || running}
             aria-label="Invoice text"
@@ -299,8 +340,19 @@ function AgentChat() {
   );
 }
 
-function AgentMessage({ m, hasExplorer }: { m: Extract<Message, { role: "agent" }>; hasExplorer: boolean }) {
+function AgentMessage({
+  m,
+  hasExplorer,
+  lookup,
+  onUse,
+}: {
+  m: Extract<Message, { role: "agent" }>;
+  hasExplorer: boolean;
+  lookup?: (id: bigint) => Promise<string | null>;
+  onUse: (doc: string) => void;
+}) {
   const r = m.result;
+  const mismatchStep = m.items.find((it): it is Extract<Item, { kind: "step" }> => it.kind === "step" && Boolean(it.step.mismatch))?.step;
   return (
     <div className="msg agent">
       <div className="msg-author">PayBound agent</div>
@@ -308,6 +360,8 @@ function AgentMessage({ m, hasExplorer }: { m: Extract<Message, { role: "agent" 
       <ul className="steps-list">
         {m.items
           .filter((it): it is Extract<Item, { kind: "step" }> => it.kind === "step")
+          // The verdict card below already says "Paid" or "Declined"; keep only steps that add something.
+          .filter(({ step }) => step.name !== "decline_invoice" && !(step.name === "pay_invoice" && step.tone === "good"))
           .map(({ step }, i) => (
             <li key={i} className={`step-line ${step.tone}`}>
               <span className="step-mark" aria-hidden="true" />
@@ -344,12 +398,42 @@ function AgentMessage({ m, hasExplorer }: { m: Extract<Message, { role: "agent" 
             {it.text}
           </p>
         ))}
+      {m.done && mismatchStep?.invoiceId && lookup && (
+        <MismatchHelp invoiceId={mismatchStep.invoiceId} sent={m.sent} lookup={lookup} onUse={onUse} />
+      )}
       {m.error && (
         <div className="notice bad" role="alert">
           {m.error}
         </div>
       )}
       {m.done && !r && !m.error && <p className="muted">The agent finished without a decision.</p>}
+    </div>
+  );
+}
+
+/** When the pasted text doesn't match the hash, show what differs from the vendor's published invoice. */
+function MismatchHelp({ invoiceId, sent, lookup, onUse }: { invoiceId: number; sent: string; lookup: (id: bigint) => Promise<string | null>; onUse: (doc: string) => void }) {
+  const doc = useQuery({ queryKey: ["published-doc", invoiceId], queryFn: () => lookup(BigInt(invoiceId)) });
+  if (doc.isLoading) return null;
+  if (!doc.data) {
+    return (
+      <div className="notice">
+        The vendor didn&apos;t publish pay link #{invoiceId}&apos;s invoice on chain, so the text has to match their file exactly, every line.
+      </div>
+    );
+  }
+  const missing = missingLines(doc.data, sent);
+  const extra = missingLines(sent, doc.data);
+  return (
+    <div className="notice warn">
+      <strong>Your text differs from the invoice the vendor published for pay link #{invoiceId}.</strong>
+      {missing.length > 0 && <span>Missing: {missing.slice(0, 3).map((l) => `“${l}”`).join(", ")}</span>}
+      {extra.length > 0 && <span>Not in the vendor&apos;s invoice: {extra.slice(0, 3).map((l) => `“${l}”`).join(", ")}</span>}
+      {missing.length === 0 && extra.length === 0 && <span>The difference is in spacing or punctuation.</span>}
+      <span>If you only copied part of it, load the vendor&apos;s exact invoice and send it again.</span>
+      <button type="button" className="btn secondary" style={{ alignSelf: "flex-start", marginTop: 6 }} onClick={() => onUse(doc.data!)}>
+        Load the vendor&apos;s invoice
+      </button>
     </div>
   );
 }

@@ -224,7 +224,8 @@ export async function runAgent(doc: InvoiceDocument, deps: AgentDeps): Promise<A
 
   // ---- the loop ----
 
-  const client = deps.client ?? new Anthropic();
+  // Extra retries ride out brief network drops (DNS, resets) between the server and the API.
+  const client = deps.client ?? new Anthropic({ maxRetries: 4 });
   for (let turn = 0; turn < MAX_TURNS; turn++) {
     const response = await client.beta.messages.create({
       model: MODEL,

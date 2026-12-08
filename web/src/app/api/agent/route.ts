@@ -159,7 +159,14 @@ export async function POST(req: Request) {
         );
         send({ type: "result", result });
       } catch (err) {
-        send({ type: "error", message: err instanceof Error ? err.message.split("\n")[0].slice(0, 300) : "The agent failed." });
+        const raw = err instanceof Error ? err.message : String(err);
+        const network = /ENOTFOUND|ECONNRESET|ETIMEDOUT|EAI_AGAIN|Connection error|fetch failed/i.test(raw);
+        send({
+          type: "error",
+          message: network
+            ? "The server couldn't reach the Claude API (network error). Nothing was paid. Check the server's internet connection and try again."
+            : raw.split("\n")[0].slice(0, 300),
+        });
       } finally {
         controller.close();
       }
