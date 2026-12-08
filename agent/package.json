@@ -10,6 +10,7 @@
     "make-invoices": "tsx --env-file-if-exists=../web/.env src/make-invoices.ts",
     "pay": "tsx --env-file-if-exists=../web/.env src/pay.ts",
     "force-overspend": "tsx --env-file-if-exists=../web/.env src/force-overspend.ts",
+    "e2e-relay": "tsx --env-file-if-exists=../web/.env src/e2e-relay.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

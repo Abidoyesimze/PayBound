@@ -1,199 +1,232 @@
 "use client";
 
-import { links, TUSD8_ADDRESS, erc20Abi } from "@aevum-kit/aevum";
-import { formatEther, formatUnits } from "viem";
-import { useAccount, useBalance, useBytecode, useReadContract, useWatchAsset } from "wagmi";
-import { CheckIcon, CrossIcon, WarnIcon } from "@/components/Icons";
-import { useToken } from "@/components/useToken";
+import { txUrl } from "@aevum-kit/aevum";
+import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
+import { CheckIcon, CrossIcon } from "@/components/Icons";
 import { useNetwork } from "@/lib/network";
-import { short } from "@/lib/order";
+import { fmt, short, timeAgo, usePayBoundActivity, type PayBoundLog } from "@/lib/paybound";
 
-type Status = "ok" | "warn" | "bad" | "idle";
-interface Check {
-  title: string;
-  status: Status;
-  value: string;
-  detail: string;
-  action?: { label: string; href?: string; onClick?: () => void };
+interface Decision {
+  at: string;
+  outcome: "paid" | "declined";
+  invoiceId: number;
+  reason: string;
+  txHash: string | null;
+  document: string | null;
 }
 
-const DISCORD_FAUCET = "Verify in the QDay Discord, then run /faucet <your address> (1 tQDAY + 5 tUSD8, once). Docs › Get test tokens has the steps.";
+type FeedItem =
+  | { kind: "chain"; key: string; time: number; log: PayBoundLog; decision?: Decision }
+  | { kind: "declined"; key: string; time: number; decision: Decision };
 
-// Shown on a fork, where balances surprise people: they are the real testnet balances.
-const FORK_COPY = "Copied from Aevum testnet when the fork started. Spending it here doesn't touch the real testnet.";
-
-export default function SetupPage() {
-  const { net, select } = useNetwork();
-  const appChain = net.chain;
-  const chainMode = net.key;
-  const checkoutAddress = net.checkout;
-  const { address, isConnected, chainId, connector } = useAccount();
-  const onChain = isConnected && chainId === appChain.id;
-  const token = useToken();
-
-  const gas = useBalance({ address, chainId: appChain.id, query: { enabled: onChain } });
-  const tokenBal = useReadContract({
-    address: token.address,
-    abi: erc20Abi,
-    functionName: "balanceOf",
-    args: address ? [address] : undefined,
-    chainId: appChain.id,
-    query: { enabled: onChain && Boolean(token.address) },
+export default function OverviewPage() {
+  const { net } = useNetwork();
+  const activity = usePayBoundActivity();
+  const decisions = useQuery({
+    queryKey: ["decisions"],
+    refetchInterval: 6_000,
+    queryFn: async () => ((await (await fetch("/api/decisions")).json()) as { decisions: Decision[] }).decisions,
   });
-  const code = useBytecode({ address: checkoutAddress, chainId: appChain.id, query: { enabled: Boolean(checkoutAddress) } });
 
-  // Wallets don't list tokens on custom networks by themselves. This asks the wallet to show it
-  // on the network it is on now (the app's network, since the button only shows when onChain).
-  const { watchAsset } = useWatchAsset();
-  const addToken =
-    onChain && token.address
-      ? {
-          label: `Add ${token.symbol} to wallet`,
-          onClick: () =>
-            watchAsset({ type: "ERC20", options: { address: token.address!, symbol: token.symbol, decimals: token.decimals } }),
-        }
-      : undefined;
+  const logs = activity.data?.logs ?? [];
+  const times = activity.data?.times ?? new Map<bigint, number>();
+  const byInvoice = new Map((decisions.data ?? []).filter((d) => d.outcome === "paid").map((d) => [d.invoiceId, d]));
+  // A person's payment emits InvoicePaid; an agent's emits InvoicePaid and AgentPaid in the same tx. Show the agent one.
+  const agentTxs = new Set(logs.filter((l) => l.eventName === "AgentPaid").map((l) => l.transactionHash));
 
-  const gasValue = gas.data?.value;
-  const tokenValue = tokenBal.data;
+  const feed: FeedItem[] = [
+    ...logs
+      .filter((l) => !(l.eventName === "InvoicePaid" && agentTxs.has(l.transactionHash)))
+      .map((log) => ({
+        kind: "chain" as const,
+        key: `${log.transactionHash}:${log.logIndex}`,
+        time: times.get(log.blockNumber) ?? 0,
+        log,
+        decision: log.eventName === "AgentPaid" ? byInvoice.get(Number(log.args.invoiceId)) : undefined,
+      })),
+    ...(decisions.data ?? [])
+      .filter((d) => d.outcome === "declined")
+      .map((d) => ({ kind: "declined" as const, key: `declined:${d.at}`, time: Math.floor(Date.parse(d.at) / 1000), decision: d })),
+  ].sort((a, b) => b.time - a.time);
 
-  const checks: Check[] = [
-    isConnected
-      ? { title: "Wallet connected", status: "ok", value: short(address ?? ""), detail: `${connector?.name ?? "Wallet"} is connected.` }
-      : { title: "Wallet connected", status: "bad", value: "not connected", detail: "Connect MetaMask, Rabby or any browser wallet with the button at the top right." },
-    !isConnected
-      ? { title: "Network", status: "idle", value: "—", detail: `Needs ${appChain.name} (${appChain.id}).` }
-      : onChain
-        ? { title: "Network", status: "ok", value: `chain ${appChain.id}`, detail: `Connected to ${appChain.rpcUrls.default.http[0]}.` }
-        : {
-            title: "Network",
-            status: "bad",
-            value: `chain ${chainId}`,
-            detail: `Switch to ${appChain.name} (${appChain.id}). Your wallet will offer to add it.`,
-            action: { label: "Switch network", onClick: () => select(net.key) },
-          },
-    !onChain || gasValue === undefined
-      ? { title: `Gas (${appChain.nativeCurrency.symbol})`, status: "idle", value: "—", detail: "Pays for transactions. Gasless checkout doesn't need it." }
-      : gasValue > 0n
-        ? { title: `Gas (${appChain.nativeCurrency.symbol})`, status: "ok", value: `${Number(formatEther(gasValue)).toFixed(4)} ${appChain.nativeCurrency.symbol}`, detail: chainMode === "fork" ? FORK_COPY : "1 tQDAY covers hundreds of contract calls at 1 gwei." }
-        : chainMode === "aevum"
-          ? { title: "Gas (tQDAY)", status: "warn", value: "0 tQDAY", detail: DISCORD_FAUCET, action: { label: "Open web faucet", href: links.faucetWeb } }
-          : { title: "Gas", status: "warn", value: "0", detail: chainMode === "fork" ? "Give yourself tQDAY and tUSD8 with `make deal TO=<address>`." : "Import one of anvil's default accounts into your wallet (local chain only)." },
-    !onChain || tokenValue === undefined
-      ? { title: `${token.symbol} balance`, status: "idle", value: "—", detail: "The stablecoin the checkout uses (6 decimals)." }
-      : tokenValue > 0n
-        ? { title: `${token.symbol} balance`, status: "ok", value: `${formatUnits(tokenValue, token.decimals)} ${token.symbol}`, detail: chainMode === "fork" ? "Ready to pay. Also copied from Aevum testnet." : "Ready to pay.", action: addToken }
-        : chainMode === "aevum"
-          ? { title: "tUSD8 balance", status: "warn", value: "0 tUSD8", detail: DISCORD_FAUCET, action: addToken }
-          : { title: `${token.symbol} balance`, status: "warn", value: "0", detail: chainMode === "fork" ? "On a fork, give yourself tUSD8 with `make deal TO=<address>`." : "MockUSD8 lets anyone mint: `make mint TO=<address>`.", action: addToken },
-    !checkoutAddress
-      ? { title: "Checkout contract", status: "warn", value: "not set", detail: chainMode === "aevum" ? "Deploy it with `make deploy-aevum`, then set NEXT_PUBLIC_CHECKOUT_AEVUM in web/.env.local." : chainMode === "fork" ? "Deploy it with `make deploy-fork`, then set NEXT_PUBLIC_CHECKOUT_FORK in web/.env.local." : "Deploy it with `make deploy-local`, then set NEXT_PUBLIC_CHECKOUT_LOCAL in web/.env.local." }
-      : code.isLoading
-        ? { title: "Checkout contract", status: "idle", value: short(checkoutAddress), detail: "Looking it up…" }
-        : code.data && code.data !== "0x"
-          ? { title: "Checkout contract", status: "ok", value: short(checkoutAddress), detail: "Deployed and reachable." }
-          : { title: "Checkout contract", status: "bad", value: short(checkoutAddress), detail: `No contract at this address on ${appChain.name}. Check the address in web/.env.local.` },
-  ];
-
-  const passed = checks.filter((c) => c.status === "ok").length;
-  const left = checks.length - passed;
+  const stats = {
+    links: logs.filter((l) => l.eventName === "InvoiceCreated").length,
+    agentPaid: logs.filter((l) => l.eventName === "AgentPaid"),
+    volume: logs.filter((l) => l.eventName === "InvoicePaid").reduce((s, l) => s + (l.eventName === "InvoicePaid" ? l.args.amount : 0n), 0n),
+    refused: (decisions.data ?? []).filter((d) => d.outcome === "declined").length,
+  };
 
   return (
     <main className="shell">
-      <section className="page-head">
+      <div className="page-head">
         <div>
-          <p className="eyebrow">Step 0 · Before you build</p>
-          <h1>Is your setup ready for Aevum?</h1>
-          <p className="lede">We check your wallet, network, balances and contract, and tell you exactly what to fix.</p>
+          <p className="eyebrow">PayBound · tUSD8 on QDay Aevum</p>
+          <h1>Let AI agents pay invoices, without letting them overspend.</h1>
+          <p className="lede">
+            Vendors send pay links. A Claude agent reads each invoice and pays it from a budget its owner funded, but the PayBound
+            contract sets the limits, not the agent. Payees rate the agent after it pays them, and the rating raises or lowers its limits through ERC-8004.
+          </p>
         </div>
-        <div className="score" aria-live="polite">
-          <span className="score-num">
-            {passed}
-            <small> / {checks.length}</small>
-          </span>
-          <span style={{ fontSize: 13, fontWeight: 600, color: left ? "var(--warn)" : "var(--good)" }}>
-            {left ? `${left} item${left > 1 ? "s" : ""} to fix` : "Ready to build"}
-          </span>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <Link className="btn" href="/pay/new">
+            Create a pay link
+          </Link>
+          <Link className="btn secondary" href="/budget">
+            Agent budgets
+          </Link>
         </div>
-      </section>
+      </div>
 
-      <section className="grid-2" aria-label="Checks">
-        <div className="card flush">
-          {checks.map((c) => (
-            <div className="check" key={c.title}>
-              <div className={`chip ${c.status}`}>
-                {c.status === "ok" ? <CheckIcon /> : c.status === "bad" ? <CrossIcon /> : c.status === "warn" ? <WarnIcon /> : null}
-              </div>
-              <div className="check-body">
-                <div className="check-top">
-                  <span className="check-title">{c.title}</span>
-                  <span className={`check-value ${c.status === "warn" ? "warn" : c.status === "bad" ? "bad" : ""}`}>{c.value}</span>
-                </div>
-                <p className="check-detail">{c.detail}</p>
-                {c.action && (
-                  <div className="check-action">
-                    {c.action.href ? (
-                      <a className="btn small" href={c.action.href} target="_blank" rel="noreferrer">
-                        {c.action.label}
-                      </a>
-                    ) : (
-                      <button type="button" className="btn small" onClick={c.action.onClick}>
-                        {c.action.label}
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <div className="stack">
-          <div className="card">
-            <h2>Network details</h2>
-            <p className="sub">
-              Already set in <code>packages/aevum/src/chain.ts</code>.
-              {chainMode === "fork" && " Balances start as a copy of Aevum testnet; what you spend here stays on your machine."}
+      <div className="grid-3">
+        {[
+          { title: "1 · Claude checks", body: "The agent treats every invoice as untrusted. It matches the document to the hash on chain and dry-runs the budget before it pays." },
+          { title: "2 · The host re-checks", body: "The code holding the agent's key signs only if the document matches and the contract would accept. The model never holds the key." },
+          { title: "3 · The contract enforces", body: "Per-payment and daily caps, approved payees, expiry and a kill switch. A tricked agent's transaction simply reverts." },
+        ].map((c) => (
+          <section key={c.title} className="card">
+            <h2>{c.title}</h2>
+            <p className="sub" style={{ marginBottom: 0 }}>
+              {c.body}
             </p>
-            <dl className="kv">
-              <dt>Name</dt>
-              <dd>{appChain.name}</dd>
-              <dt>Chain ID</dt>
-              <dd>{appChain.id}</dd>
-              <dt>RPC</dt>
-              <dd>{appChain.rpcUrls.default.http[0]}</dd>
-              <dt>Explorer</dt>
-              <dd>{net.hasExplorer ? links.explorer.replace("https://", "") : "none (local chain)"}</dd>
-              <dt>tUSD8</dt>
-              <dd>{chainMode === "local" ? "MockUSD8 (local)" : `${short(TUSD8_ADDRESS)} · 6 dec`}</dd>
-              <dt>EVM</dt>
-              <dd>shanghai</dd>
-            </dl>
-            {isConnected && !onChain && (
-              <button type="button" className="btn secondary block" style={{ marginTop: 16 }} onClick={() => select(net.key)}>
-                Add {appChain.name} to wallet
-              </button>
-            )}
-          </div>
+          </section>
+        ))}
+      </div>
 
-          <div className="card info">
-            <h2>Known gotchas</h2>
-            <ul>
-              <li>
-                Compile with <code>evm_version = &quot;shanghai&quot;</code>. Cancun builds deploy, then fail with <em>invalid opcode: MCOPY</em>.
-              </li>
-              <li>
-                <code>eth_getLogs</code> accepts at most 1,000 blocks per call. Use <code>getLogsChunked</code> from the kit.
-              </li>
-              <li>No WebSocket RPC. Poll over HTTPS.</li>
-              <li>Contract verification on the explorer isn&apos;t available yet. Link your repo and deployment in your submission instead.</li>
-              <li>
-                Judging counts activity <strong>on Aevum</strong>. Payments that settle only on another chain don&apos;t count.
-              </li>
-            </ul>
-          </div>
+      <div className="grid-4">
+        <Stat label="Pay links" value={String(stats.links)} />
+        <Stat label="tUSD8 paid" value={fmt(stats.volume)} />
+        <Stat label="Paid by the agent" value={String(stats.agentPaid.length)} />
+        <Stat label="Refused by the agent" value={String(stats.refused)} />
+      </div>
+
+      <section className="card flush" aria-label="Live activity">
+        <div className="feed-head">
+          <h2>Live activity</h2>
+          <span className="pill">
+            <span className={`dot ${activity.isError ? "bad" : ""}`} />
+            {activity.data ? `${net.chain.name} · block ${activity.data.head.toLocaleString("en-US")}` : "Connecting…"}
+          </span>
         </div>
+        {!net.deployment ? (
+          <div className="empty">PayBound isn&apos;t deployed on {net.label}.</div>
+        ) : activity.isLoading ? (
+          <div className="empty">Reading PayBound events since deployment…</div>
+        ) : feed.length === 0 ? (
+          <div className="empty">No activity yet.</div>
+        ) : (
+          <ul className="feed">
+            {feed.slice(0, 40).map((item) => (
+              <FeedRow key={item.key} item={item} hasExplorer={net.hasExplorer} />
+            ))}
+          </ul>
+        )}
       </section>
     </main>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="card stat">
+      <span className="stat-num">{value}</span>
+      <span className="fine">{label}</span>
+    </div>
+  );
+}
+
+function FeedRow({ item, hasExplorer }: { item: FeedItem; hasExplorer: boolean }) {
+  if (item.kind === "declined") {
+    const d = item.decision;
+    return (
+      <li className="feed-row">
+        <span className="chip bad">
+          <CrossIcon />
+        </span>
+        <div className="feed-body">
+          <div className="check-top">
+            <span className="check-title">
+              Agent refused to pay {d.invoiceId ? <Link href={`/pay/${d.invoiceId}`}>pay link #{d.invoiceId}</Link> : "an invoice"}
+            </span>
+            <span className="fine">{timeAgo(item.time)}</span>
+          </div>
+          <p className="feed-reason">“{d.reason}”</p>
+          <p className="fine">No transaction was sent.{d.document ? ` Invoice: ${d.document}` : ""}</p>
+        </div>
+      </li>
+    );
+  }
+
+  const { log, decision } = item;
+  const link = hasExplorer ? (
+    <a href={txUrl(log.transactionHash)} target="_blank" rel="noreferrer" className="fine">
+      tx {short(log.transactionHash)}
+    </a>
+  ) : null;
+  let chip: "ok" | "idle" | "warn" = "idle";
+  let title: React.ReactNode = null;
+  let detail: React.ReactNode = null;
+
+  switch (log.eventName) {
+    case "AgentPaid":
+      chip = "ok";
+      title = (
+        <>
+          <Link href={`/agents/${log.args.agentId}`}>Agent #{log.args.agentId.toString()}</Link> paid{" "}
+          <Link href={`/pay/${log.args.invoiceId}`}>pay link #{log.args.invoiceId.toString()}</Link>: {fmt(log.args.amount)} tUSD8
+        </>
+      );
+      detail = decision ? <p className="feed-reason">“{decision.reason}”</p> : <p className="fine">Reason hash {short(log.args.reasonHash, 10, 6)}</p>;
+      break;
+    case "InvoicePaid":
+      chip = "ok";
+      title = (
+        <>
+          {short(log.args.payer)} paid <Link href={`/pay/${log.args.invoiceId}`}>pay link #{log.args.invoiceId.toString()}</Link>:{" "}
+          {fmt(log.args.amount)} tUSD8
+        </>
+      );
+      break;
+    case "InvoiceCreated":
+      title = (
+        <>
+          {short(log.args.payee)} created <Link href={`/pay/${log.args.invoiceId}`}>pay link #{log.args.invoiceId.toString()}</Link> for{" "}
+          {fmt(log.args.amount)} tUSD8
+        </>
+      );
+      break;
+    case "AgentRated":
+      chip = log.args.score >= 50 ? "ok" : "warn";
+      title = (
+        <>
+          Vendor rated <Link href={`/agents/${log.args.agentId}`}>agent #{log.args.agentId.toString()}</Link> {log.args.score}/100
+        </>
+      );
+      detail = <p className="fine">Trust score now {(log.args.newScoreX100 / 100).toFixed(0)}. Published to the ERC-8004 Reputation Registry.</p>;
+      break;
+    case "MandateOpened":
+      title = (
+        <>
+          {short(log.args.owner)} funded budget #{log.args.mandateId.toString()} for{" "}
+          <Link href={`/agents/${log.args.agentId}`}>agent #{log.args.agentId.toString()}</Link>: {fmt(log.args.perPaymentCap)} per payment,{" "}
+          {fmt(log.args.dailyCap)} a day
+        </>
+      );
+      break;
+  }
+
+  return (
+    <li className="feed-row">
+      <span className={`chip ${chip}`}>{chip === "idle" ? <span className="dot" style={{ background: "var(--text-faint)" }} /> : <CheckIcon />}</span>
+      <div className="feed-body">
+        <div className="check-top">
+          <span className="check-title">{title}</span>
+          <span className="fine">
+            {timeAgo(item.time)} {link}
+          </span>
+        </div>
+        {detail}
+      </div>
+    </li>
   );
 }

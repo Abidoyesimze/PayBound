@@ -1,5 +1,6 @@
-import { isAddress, type Address, type Chain } from "viem";
+import type { Chain } from "viem";
 import { aevumFork, aevumTestnet, localAnvil } from "@aevum-kit/aevum";
+import { deployments, type PayBoundDeployment } from "@paybound/core";
 
 export type NetworkKey = "aevum" | "fork" | "local";
 
@@ -8,15 +9,18 @@ export interface Network {
   /** Short name for the network switcher. */
   label: string;
   chain: Chain;
-  /** Your Checkout on this network, if you deployed one. */
-  checkout?: Address;
-  /** Only scan events from this block onward on the Activity page. */
+  /** PayBound, its ERC-8004 registries and the token on this network (from contracts/deployments). */
+  deployment?: PayBoundDeployment;
+  /** Only scan events from this block onward. */
   deployBlock?: bigint;
   /** Explorer links only make sense on the real testnet. */
   hasExplorer: boolean;
 }
 
-const address = (v: string | undefined): Address | undefined => (v && isAddress(v.trim()) ? (v.trim() as Address) : undefined);
+const deploymentBlock = (chainId: number): bigint | undefined => {
+  const d = deployments[chainId];
+  return d ? BigInt(d.deployedAtBlock) : undefined;
+};
 const block = (v: string | undefined): bigint | undefined => (v && /^\d+$/.test(v.trim()) ? BigInt(v.trim()) : undefined);
 
 // NEXT_PUBLIC_* values must be written out in full so Next.js can inline them into the browser bundle.
@@ -25,23 +29,23 @@ const all: Record<NetworkKey, Network> = {
     key: "aevum",
     label: "Aevum testnet",
     chain: aevumTestnet,
-    checkout: address(process.env.NEXT_PUBLIC_CHECKOUT_AEVUM),
-    deployBlock: block(process.env.NEXT_PUBLIC_DEPLOY_BLOCK_AEVUM),
+    deployment: deployments[aevumTestnet.id],
+    deployBlock: block(process.env.NEXT_PUBLIC_DEPLOY_BLOCK_AEVUM) ?? deploymentBlock(aevumTestnet.id),
     hasExplorer: true,
   },
   fork: {
     key: "fork",
     label: "Local fork",
     chain: aevumFork,
-    checkout: address(process.env.NEXT_PUBLIC_CHECKOUT_FORK),
-    deployBlock: block(process.env.NEXT_PUBLIC_DEPLOY_BLOCK_FORK),
+    deployment: deployments[aevumFork.id],
+    deployBlock: block(process.env.NEXT_PUBLIC_DEPLOY_BLOCK_FORK) ?? deploymentBlock(aevumFork.id),
     hasExplorer: false,
   },
   local: {
     key: "local",
     label: "Local anvil",
     chain: localAnvil,
-    checkout: address(process.env.NEXT_PUBLIC_CHECKOUT_LOCAL),
+    deployment: deployments[localAnvil.id],
     deployBlock: undefined,
     hasExplorer: false,
   },
@@ -71,5 +75,5 @@ export function networkByKey(key: string | null | undefined): Network | undefine
 
 export const walletConnectProjectId = process.env.NEXT_PUBLIC_WC_PROJECT_ID || undefined;
 
-/** Where the "Source" links and the clone command on the Docs page point. Override it for a fork or a preview deploy. */
-export const repoUrl = (process.env.NEXT_PUBLIC_REPO_URL?.trim() || "https://github.com/qday-io/aevum-starter-kit").replace(/\.git$|\/+$/g, "");
+/** Where the "Source" links point. Override it for a fork or a preview deploy. */
+export const repoUrl = (process.env.NEXT_PUBLIC_REPO_URL?.trim() || "https://github.com/Abidoyesimze/PayBound").replace(/\.git$|\/+$/g, "");

@@ -274,3 +274,31 @@ dl.faq dd { margin: 0; color: var(--text-2); line-height: 1.65; }
   content: ""; position: absolute; left: 0; top: 0.3em; width: 14px; height: 14px;
   border: 1.5px solid var(--text-faint); border-radius: 4px;
 }
+
+/* ---------- PayBound ---------- */
+.grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; }
+.stat { display: flex; flex-direction: column; gap: 4px; padding: 18px 20px; }
+.stat-num { font-family: var(--font-display); font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.feed-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 20px; border-bottom: 1px solid var(--line); }
+.feed { list-style: none; margin: 0; padding: 0; }
+.feed-row { display: flex; gap: 14px; padding: 16px 20px; border-top: 1px solid var(--line); }
+.feed-row:first-child { border-top: 0; }
+.feed-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.feed-reason { color: var(--text-2); font-size: 14px; font-style: italic; }
+label.field-label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--text-muted); font-weight: 500; }
+textarea.field, select.field {
+  font: inherit; font-size: 14px; color: var(--text); background: var(--bg); border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm); padding: 10px 12px; min-height: 44px; width: 100%;
+}
+textarea.field { min-height: 120px; font-family: var(--font-mono); resize: vertical; }
+.meter { display: flex; flex-direction: column; gap: 6px; }
+.meter-top { display: flex; justify-content: space-between; font-size: 13px; color: var(--text-muted); }
+.status-pill.bad { background: var(--bad-chip); color: var(--bad); }
+.status-pill.idle { background: var(--surface-2); color: var(--text-muted); }
+.rating { display: flex; flex-wrap: wrap; gap: 8px; }
+pre.doc { margin: 0; padding: 14px 16px; background: #0a0b0e; border: 1px solid var(--line); border-radius: var(--radius-sm); white-space: pre-wrap; font-family: var(--font-mono); font-size: 13px; color: var(--text-2); max-height: 320px; overflow: auto; }
+.meter-bar { height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.meter-bar > span { display: block; height: 100%; background: var(--accent, #6d8cff); border-radius: inherit; }
+.mandate-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.mandate-actions .field { width: auto; flex: 1 1 160px; }
