@@ -102,19 +102,12 @@ export default function SetupPage() {
     <main className="shell">
       <section className="page-head">
         <div>
-          <p className="eyebrow">Step 0 · Before you build</p>
-          <h1>Is your setup ready for Aevum?</h1>
-          <p className="lede">We check your wallet, network, balances and contract, and tell you exactly what to fix.</p>
+          <h1>Network setup</h1>
+          <p>Checks your wallet, network, balances and the PayBound contract, and says what to fix.</p>
         </div>
-        <div className="score" aria-live="polite">
-          <span className="score-num">
-            {passed}
-            <small> / {checks.length}</small>
-          </span>
-          <span style={{ fontSize: 13, fontWeight: 600, color: left ? "var(--warn)" : "var(--good)" }}>
-            {left ? `${left} item${left > 1 ? "s" : ""} to fix` : "Ready to build"}
-          </span>
-        </div>
+        <span className={`badge ${left ? "warn" : "good"}`} aria-live="polite">
+          {left ? `${passed} of ${checks.length} ready` : "All set"}
+        </span>
       </section>
 
       <section className="grid-2" aria-label="Checks">
@@ -133,11 +126,11 @@ export default function SetupPage() {
                 {c.action && (
                   <div className="check-action">
                     {c.action.href ? (
-                      <a className="btn small" href={c.action.href} target="_blank" rel="noreferrer">
+                      <a className="btn" href={c.action.href} target="_blank" rel="noreferrer">
                         {c.action.label}
                       </a>
                     ) : (
-                      <button type="button" className="btn small" onClick={c.action.onClick}>
+                      <button type="button" className="btn" onClick={c.action.onClick}>
                         {c.action.label}
                       </button>
                     )}
@@ -151,7 +144,7 @@ export default function SetupPage() {
         <div className="stack">
           <div className="card">
             <h2>Network details</h2>
-            <p className="sub">
+            <p className="fine" style={{ margin: "4px 0 14px" }}>
               Already set in <code>packages/aevum/src/chain.ts</code>.
               {chainMode === "fork" && " Balances start as a copy of Aevum testnet; what you spend here stays on your machine."}
             </p>
@@ -176,9 +169,9 @@ export default function SetupPage() {
             )}
           </div>
 
-          <div className="card info">
-            <h2>Known gotchas</h2>
-            <ul>
+          <div className="card">
+            <h2>Developer notes</h2>
+            <ul className="plain" style={{ marginTop: 10 }}>
               <li>
                 Compile with <code>evm_version = &quot;shanghai&quot;</code>. Cancun builds deploy, then fail with <em>invalid opcode: MCOPY</em>.
               </li>

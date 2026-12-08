@@ -10,9 +10,8 @@ import { useNetwork } from "@/lib/network";
 
 const links = [
   { href: "/", label: "Overview" },
-  { href: "/pay/new", label: "New pay link" },
-  { href: "/budget", label: "Agent budgets" },
-  { href: "/setup", label: "Setup" },
+  { href: "/pay/new", label: "Pay links" },
+  { href: "/budget", label: "Budgets" },
 ];
 
 export function Header() {
@@ -27,7 +26,7 @@ export function Header() {
         <div className="shell">
           <Link href="/" className="brand">
             <span className="brand-mark" aria-hidden="true" />
-            <span className="brand-name">PayBound</span>
+            PayBound
           </Link>
           <nav className="nav" aria-label="Main">
             {links.map((l) => {
@@ -40,11 +39,7 @@ export function Header() {
             })}
           </nav>
           <div className="topbar-end">
-            <a className="gh-link" href={repoUrl} target="_blank" rel="noreferrer" title="Source code on GitHub">
-              <GitHubIcon />
-              <span>GitHub</span>
-            </a>
-            {networks.length > 1 && (
+            {networks.length > 1 ? (
               <div className="net-switch" role="radiogroup" aria-label="Network">
                 {networks.map((n) => (
                   <button
@@ -61,7 +56,12 @@ export function Header() {
                   </button>
                 ))}
               </div>
+            ) : (
+              <span className="net-badge">{net.chain.name}</span>
             )}
+            <a className="icon-link" href={repoUrl} target="_blank" rel="noreferrer" aria-label="Source code on GitHub">
+              <GitHubIcon size={18} />
+            </a>
             <ConnectButton chainStatus="icon" showBalance={false} accountStatus="address" />
           </div>
         </div>
@@ -70,8 +70,7 @@ export function Header() {
         <div className="banner info" role="status">
           <div className="shell">
             <span>
-              Confirm the switch to <strong>{switchingTo.chain.name}</strong> in your wallet. If no window opened, click the wallet icon in your
-              browser toolbar.
+              Confirm the switch to <strong>{switchingTo.chain.name}</strong> in your wallet.
             </span>
           </div>
         </div>
@@ -87,14 +86,30 @@ export function Header() {
         <div className="banner" role="alert">
           <div className="shell">
             <span>
-              Your wallet is on another network. This app is set to <strong>{net.chain.name} ({net.chain.id})</strong>.
+              Your wallet is on another network. PayBound runs on <strong>{net.chain.name}</strong>.
             </span>
-            <button type="button" className="btn warn small" onClick={() => select(net.key)}>
+            <button type="button" className="btn secondary" onClick={() => select(net.key)}>
               Switch network
             </button>
           </div>
         </div>
       )}
     </>
+  );
+}
+
+export function Footer() {
+  return (
+    <footer className="footer">
+      <div className="shell">
+        <span>PayBound · tUSD8 on QDay Aevum testnet · Based on Aevum Starter Kit (MIT, PQA Labs)</span>
+        <nav aria-label="Footer">
+          <Link href="/setup">Network setup</Link>
+          <a href={repoUrl} target="_blank" rel="noreferrer">
+            Source
+          </a>
+        </nav>
+      </div>
+    </footer>
   );
 }

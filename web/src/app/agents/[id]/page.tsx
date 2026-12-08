@@ -46,7 +46,7 @@ export default function AgentPage() {
   if (!d) {
     return (
       <main className="shell">
-        <p className="lede">PayBound isn&apos;t deployed on {net.label}.</p>
+        <p className="muted">PayBound isn&apos;t deployed on {net.label}.</p>
       </main>
     );
   }
@@ -55,15 +55,19 @@ export default function AgentPage() {
   if (reads.isLoading) {
     return (
       <main className="shell">
-        <p className="lede">Loading agent #{params.id}…</p>
+        <p className="muted">Loading agent #{params.id}…</p>
       </main>
     );
   }
   if (ownerR?.status !== "success") {
     return (
       <main className="shell">
-        <h1>Agent #{params.id} isn&apos;t registered</h1>
-        <p className="lede">No ERC-8004 identity with this number exists in PayBound&apos;s Identity Registry.</p>
+        <div className="page-head">
+          <div>
+            <h1>Agent #{params.id} isn&apos;t registered</h1>
+            <p>No ERC-8004 identity with this number exists in PayBound&apos;s Identity Registry.</p>
+          </div>
+        </div>
       </main>
     );
   }
@@ -87,108 +91,121 @@ export default function AgentPage() {
   const description = typeof registration?.description === "string" ? registration.description : null;
   const link = (addr: string) =>
     net.hasExplorer ? (
-      <a href={addressUrl(addr)} target="_blank" rel="noreferrer">
-        {addr}
+      <a className="addr" href={addressUrl(addr)} target="_blank" rel="noreferrer">
+        {short(addr, 8, 6)}
       </a>
     ) : (
-      addr
+      <span className="addr">{short(addr, 8, 6)}</span>
     );
+  const zero = "0x0000000000000000000000000000000000000000";
 
   return (
     <main className="shell">
       <div className="page-head">
         <div>
-          <p className="eyebrow">ERC-8004 agent #{params.id}</p>
+          <p className="crumb">ERC-8004 agent #{params.id}</p>
           <h1>{name}</h1>
-          {description && <p className="lede">{description}</p>}
+          {description && <p>{description}</p>}
         </div>
       </div>
 
-      <div className="grid-4">
-        <div className="card stat">
-          <span className="stat-num">{ratings > 0 ? (scoreX100 / 100).toFixed(0) : "—"}</span>
-          <span className="fine">PayBound trust score (0–100)</span>
+      <div className="metrics">
+        <div className="metric">
+          <span className="metric-label">Trust score</span>
+          <span className="metric-value">{ratings > 0 ? (scoreX100 / 100).toFixed(0) : "–"}</span>
+          <span className="metric-hint">out of 100</span>
         </div>
-        <div className="card stat">
-          <span className="stat-num">{ratings}</span>
-          <span className="fine">Ratings from vendors</span>
+        <div className="metric">
+          <span className="metric-label">Ratings</span>
+          <span className="metric-value">{ratings}</span>
+          <span className="metric-hint">from vendors it paid</span>
         </div>
-        <div className="card stat">
-          <span className="stat-num">{paid.length}</span>
-          <span className="fine">Invoices paid</span>
+        <div className="metric">
+          <span className="metric-label">Invoices paid</span>
+          <span className="metric-value">{paid.length}</span>
         </div>
-        <div className="card stat">
-          <span className="stat-num">{fmt(volume)}</span>
-          <span className="fine">tUSD8 paid</span>
+        <div className="metric">
+          <span className="metric-label">Volume</span>
+          <span className="metric-value">{fmt(volume)}</span>
+          <span className="metric-hint">tUSD8</span>
         </div>
       </div>
 
-      <div className="grid-2">
+      <div className="split">
         <section className="card stack">
           <h2>Identity</h2>
           <dl className="kv">
             <dt>Owner</dt>
             <dd>{link(owner)}</dd>
             <dt>Agent wallet</dt>
-            <dd>{wallet && wallet !== "0x0000000000000000000000000000000000000000" ? link(wallet) : "not set"}</dd>
-            <dt>Identity registry</dt>
+            <dd>{wallet && wallet !== zero ? link(wallet) : <span className="faint">Not set</span>}</dd>
+            <dt>Registry</dt>
             <dd>{link(d.identityRegistry)}</dd>
             <dt>Reputation</dt>
-            <dd>
-              {reputation !== undefined ? `${reputation.toFixed(1)} average over ${summary![0]} feedback (tag "paybound")` : "No feedback yet"}
-            </dd>
+            <dd>{reputation !== undefined ? `${reputation.toFixed(1)} avg · ${summary![0]} feedback` : <span className="faint">No feedback yet</span>}</dd>
           </dl>
-          <p className="fine">
-            The agent wallet is bound by an EIP-712 signature from that wallet. PayBound only accepts payments sent from it, and stops if the identity
-            changes owner.
-          </p>
+          {registration && (
+            <details className="disclosure">
+              <summary>Registration file</summary>
+              <pre className="doc">{JSON.stringify(registration, null, 2)}</pre>
+            </details>
+          )}
         </section>
         <section className="card stack">
-          <h2>Registration file</h2>
-          {registration ? <pre className="doc">{JSON.stringify(registration, null, 2)}</pre> : <p className="sub">The agent URI isn&apos;t an inline registration file.</p>}
+          <h2>How its limits work</h2>
+          <p className="muted">
+            PayBound only accepts payments sent from the agent wallet above, and stops paying if the identity changes owner. After three ratings,
+            a trust score of 80+ raises its limits to the owner&apos;s ceiling, below 50 halves them, and below 25 freezes it.
+          </p>
         </section>
       </div>
 
-      <section className="card flush" aria-label="Agent history">
-        <div className="feed-head">
+      <section className="card flush" aria-label="History">
+        <div className="card-head">
           <h2>History</h2>
         </div>
         {activity.isLoading ? (
-          <div className="empty">Reading events…</div>
+          <div className="empty">Loading history…</div>
         ) : history.length === 0 ? (
           <div className="empty">No activity yet.</div>
         ) : (
-          <ul className="feed">
+          <ul className="rows">
             {history.map((l) => (
-              <li key={`${l.transactionHash}:${l.logIndex}`} className="feed-row">
-                <div className="feed-body">
-                  <div className="check-top">
-                    <span className="check-title">
-                      {l.eventName === "AgentPaid" ? (
-                        <>
-                          Paid <Link href={`/pay/${l.args.invoiceId}`}>pay link #{l.args.invoiceId.toString()}</Link>: {fmt(l.args.amount)} tUSD8 to{" "}
-                          {short(l.args.payee)}
-                        </>
-                      ) : l.eventName === "AgentRated" ? (
-                        <>
-                          Rated {l.args.score}/100 by {short(l.args.payee)} for <Link href={`/pay/${l.args.invoiceId}`}>pay link #{l.args.invoiceId.toString()}</Link>
-                        </>
-                      ) : l.eventName === "MandateOpened" ? (
-                        <>
-                          <Link href="/budget">Budget #{l.args.mandateId.toString()}</Link> opened by {short(l.args.owner)}
-                        </>
-                      ) : null}
-                    </span>
-                    <span className="fine">
-                      {timeAgo(times.get(l.blockNumber))}{" "}
-                      {net.hasExplorer && (
-                        <a href={txUrl(l.transactionHash)} target="_blank" rel="noreferrer">
-                          tx {short(l.transactionHash)}
-                        </a>
-                      )}
-                    </span>
-                  </div>
-                </div>
+              <li key={`${l.transactionHash}:${l.logIndex}`}>
+                {l.eventName === "AgentPaid" ? (
+                  <span className="badge good">Paid</span>
+                ) : l.eventName === "AgentRated" ? (
+                  <span className={`badge ${l.args.score >= 50 ? "" : "warn"}`}>Rated</span>
+                ) : (
+                  <span className="badge">Budget</span>
+                )}
+                <span className="what">
+                  {l.eventName === "AgentPaid" ? (
+                    <>
+                      Paid <Link href={`/pay/${l.args.invoiceId}`}>pay link #{l.args.invoiceId.toString()}</Link> to{" "}
+                      <span className="addr">{short(l.args.payee)}</span>
+                      <span className="amt"> · {fmt(l.args.amount)} tUSD8</span>
+                    </>
+                  ) : l.eventName === "AgentRated" ? (
+                    <>
+                      {l.args.score}/100 from <span className="addr">{short(l.args.payee)}</span> for{" "}
+                      <Link href={`/pay/${l.args.invoiceId}`}>pay link #{l.args.invoiceId.toString()}</Link>
+                    </>
+                  ) : l.eventName === "MandateOpened" ? (
+                    <>
+                      <Link href="/budget">Budget #{l.args.mandateId.toString()}</Link> opened by <span className="addr">{short(l.args.owner)}</span>
+                    </>
+                  ) : null}
+                </span>
+                <span className="when">
+                  {net.hasExplorer ? (
+                    <a href={txUrl(l.transactionHash)} target="_blank" rel="noreferrer" title="View transaction">
+                      {timeAgo(times.get(l.blockNumber))} ↗
+                    </a>
+                  ) : (
+                    timeAgo(times.get(l.blockNumber))
+                  )}
+                </span>
               </li>
             ))}
           </ul>

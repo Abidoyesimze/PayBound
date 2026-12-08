@@ -11,25 +11,17 @@ import { useEffect, useState } from "react";
 import { getAbiItem, keccak256, toHex, type Hash, type PublicClient } from "viem";
 import { useAccount, useConfig, usePublicClient, useReadContract } from "wagmi";
 import { readContract, signTypedData, simulateContract, waitForTransactionReceipt, writeContract } from "wagmi/actions";
-import { CheckIcon } from "@/components/Icons";
 import { explain } from "@/lib/errors";
 import { useNetwork } from "@/lib/network";
-import { fmt, INVOICE_STATUS, short } from "@/lib/paybound";
+import { fmt, short } from "@/lib/paybound";
 
 type Mode = "gasless" | "standard";
 type Phase = "idle" | "working" | "done" | "error";
 
-const STEPS: Record<Mode, { title: string; who: string }[]> = {
-  gasless: [
-    { title: "Sign payment authorization", who: "EIP-3009 · your wallet signs, no gas" },
-    { title: "Relayer submits", who: "payInvoiceWithAuthorization · the relayer pays gas" },
-    { title: "Confirmed on Aevum", who: "Funds go straight to the vendor" },
-  ],
-  standard: [
-    { title: "Approve tUSD8", who: "approve(PayBound, exact amount) · you pay gas" },
-    { title: "Pay", who: "PayBound.payInvoice · you pay gas" },
-    { title: "Confirmed on Aevum", who: "Funds go straight to the vendor" },
-  ],
+/** What the payer waits on at each step. */
+const PROGRESS: Record<Mode, string[]> = {
+  gasless: ["Sign the payment in your wallet", "Relayer is submitting the payment", "Confirming on Aevum"],
+  standard: ["Approve tUSD8 in your wallet", "Confirm the payment in your wallet", "Confirming on Aevum"],
 };
 
 function decodeDataUri(uri: string): string | null {
@@ -122,26 +114,34 @@ export default function PayLinkPage() {
 
   if (!valid) {
     return (
-      <main className="shell">
-        <h1>Pay link not found</h1>
-        <p className="lede">Pay link numbers are whole numbers, like /pay/2.</p>
+      <main className="shell narrow">
+        <div className="page-head">
+          <div>
+            <h1>Pay link not found</h1>
+            <p>Pay link numbers are whole numbers, like /pay/2.</p>
+          </div>
+        </div>
       </main>
     );
   }
   if (invoice.isLoading || !payBound) {
     return (
-      <main className="shell">
-        <p className="lede">{payBound ? "Loading pay link…" : `PayBound isn't deployed on ${net.label}.`}</p>
+      <main className="shell narrow">
+        <p className="muted">{payBound ? "Loading pay link…" : `PayBound isn't deployed on ${net.label}.`}</p>
       </main>
     );
   }
   if (!invoice.data || status === 0) {
     return (
-      <main className="shell">
-        <h1>Pay link #{params.id} doesn&apos;t exist</h1>
-        <p className="lede">
-          Check the number, or <Link href="/pay/new">create a pay link</Link>.
-        </p>
+      <main className="shell narrow">
+        <div className="page-head">
+          <div>
+            <h1>Pay link #{params.id} doesn&apos;t exist</h1>
+            <p>
+              Check the number, or <Link href="/pay/new">create a pay link</Link>.
+            </p>
+          </div>
+        </div>
       </main>
     );
   }
@@ -241,211 +241,204 @@ export default function PayLinkPage() {
     }
   }
 
-  const statusPill =
-    status === 2 ? <span className="status-pill good">Paid</span> : status === 3 ? <span className="status-pill idle">Cancelled</span> : expired ? <span className="status-pill bad">Expired</span> : <span className="status-pill warn">Open</span>;
+  const statusBadge =
+    status === 2 ? (
+      <span className="badge good">Paid</span>
+    ) : status === 3 ? (
+      <span className="badge">Cancelled</span>
+    ) : expired ? (
+      <span className="badge bad">Expired</span>
+    ) : (
+      <span className="badge warn">Due</span>
+    );
+  const explorerTx = (hash: string) =>
+    net.hasExplorer ? (
+      <a href={txUrl(hash)} target="_blank" rel="noreferrer">
+        {short(hash, 8, 6)} ↗
+      </a>
+    ) : (
+      <span className="addr">{short(hash, 8, 6)}</span>
+    );
+  const agentPaidTx = events.data?.agentPaid?.transactionHash;
 
   return (
-    <main className="shell">
-      <div className="page-head">
+    <main className="shell narrow">
+      <section className="card stack" aria-label={`Pay link ${params.id}`} style={{ gap: 20 }}>
+        <div className="between">
+          <span className="muted">Pay link #{params.id}</span>
+          {statusBadge}
+        </div>
+
         <div>
-          <p className="eyebrow">Pay link #{params.id}</p>
-          <div className="receipt-amount">
-            {amount !== undefined ? fmt(amount) : "…"} <small style={{ fontSize: 22, color: "var(--text-muted)" }}>tUSD8</small>
+          <div className="amount">
+            {amount !== undefined ? fmt(amount) : "–"}
+            <small>tUSD8</small>
           </div>
-          <p className="lede" style={{ marginTop: 6 }}>
-            to {payee ? short(payee) : "…"} {statusPill}
+          <p className="muted" style={{ marginTop: 6 }}>
+            to{" "}
+            {payee && net.hasExplorer ? (
+              <a className="addr" href={addressUrl(payee)} target="_blank" rel="noreferrer">
+                {short(payee)}
+              </a>
+            ) : (
+              <span className="addr">{payee ? short(payee) : "–"}</span>
+            )}
           </p>
         </div>
-      </div>
 
-      <div className="row">
-        <section className="card stack" aria-label="Invoice" style={{ flex: "1 1 360px" }}>
-          <h2>Invoice</h2>
-          {events.data?.document ? (
-            <>
-              <pre className="doc">{events.data.document}</pre>
-              <span className={`status-pill ${documentOk ? "good" : "bad"}`} style={{ alignSelf: "flex-start" }}>
-                {documentOk ? <CheckIcon /> : null}
-                {documentOk ? "Document matches the hash on chain" : "Document does NOT match the hash on chain"}
-              </span>
-            </>
-          ) : (
-            <p className="sub" style={{ margin: 0 }}>
-              {events.isLoading ? "Looking for the invoice document…" : "The vendor didn't publish the document on chain. Its hash is below; ask the vendor for the file."}
-            </p>
-          )}
-          <dl className="kv">
-            <dt>Payee</dt>
-            <dd>{payee && net.hasExplorer ? <a href={addressUrl(payee)} target="_blank" rel="noreferrer">{payee}</a> : payee}</dd>
-            <dt>Document hash</dt>
-            <dd>{memoHash ? short(memoHash, 10, 8) : "—"}</dd>
-            <dt>Expires</dt>
-            <dd>{expiresAt ? new Date(Number(expiresAt) * 1000).toLocaleString() : "Never"}</dd>
-            {status === 2 && (
-              <>
-                <dt>Paid by</dt>
-                <dd>{payer ? short(payer) : "—"}</dd>
-                <dt>Paid at</dt>
-                <dd>{paidAt ? new Date(Number(paidAt) * 1000).toLocaleString() : "—"}</dd>
-              </>
-            )}
-          </dl>
-        </section>
+        <div className="divider" />
 
-        <section className="card stack" aria-label="Payment" style={{ flex: "1.2 1 420px" }}>
-          {status === 2 && agentId !== undefined ? (
-            <>
-              <h2>Paid by an AI agent</h2>
-              <p className="sub" style={{ margin: 0 }}>
-                <Link href={`/agents/${agentId}`}>ERC-8004 agent #{agentId.toString()}</Link> paid this from budget #{mandateId?.toString()}, within the
-                limits its owner set in PayBound.
-              </p>
-              {events.data?.agentPaid && (
-                <dl className="kv">
-                  <dt>Transaction</dt>
-                  <dd>
-                    {net.hasExplorer ? (
-                      <a href={txUrl(events.data.agentPaid.transactionHash)} target="_blank" rel="noreferrer">
-                        {short(events.data.agentPaid.transactionHash, 10, 8)}
-                      </a>
-                    ) : (
-                      short(events.data.agentPaid.transactionHash, 10, 8)
-                    )}
-                  </dd>
-                  <dt>Agent&apos;s reason</dt>
-                  <dd>hash {short(events.data.agentPaid.args.reasonHash ?? "", 10, 8)}</dd>
-                </dl>
-              )}
-              {rated || rating.tx ? (
-                <div className="notice good" role="status">
-                  <strong>The vendor rated this payment</strong>
-                  <span>The rating is published to the ERC-8004 Reputation Registry and moves the agent&apos;s limits.</span>
-                </div>
-              ) : isPayee ? (
-                <div className="stack" style={{ gap: 12 }}>
-                  <strong>Rate the agent (once per payment)</strong>
-                  <div className="rating" role="radiogroup" aria-label="Score">
-                    {[0, 25, 50, 75, 100].map((s) => (
-                      <button key={s} type="button" role="radio" aria-checked={score === s} className={`btn small ${score === s ? "" : "secondary"}`} onClick={() => setScore(s)}>
-                        {s}
-                      </button>
-                    ))}
-                  </div>
-                  <p className="fine">80+ from approved payees raises the agent&apos;s limits up to its owner&apos;s ceiling; below 50 lowers them; below 25 freezes the agent.</p>
-                  {rating.error && (
-                    <div className="notice bad" role="alert">
-                      <span>{rating.error}</span>
-                    </div>
-                  )}
-                  <button type="button" className="btn block" disabled={score === null || rating.busy || !onChain} onClick={onRate}>
-                    {rating.busy ? "Check your wallet…" : score === null ? "Pick a score" : `Rate ${score}/100`}
-                  </button>
-                </div>
+        <dl className="kv">
+          <dt>Invoice document</dt>
+          <dd>
+            {events.data?.document ? (
+              documentOk ? (
+                <span className="badge good">Matches on-chain hash</span>
               ) : (
-                <p className="fine">Only the vendor can rate the agent for this payment.</p>
+                <span className="badge bad">Doesn&apos;t match on-chain hash</span>
+              )
+            ) : events.isLoading ? (
+              <span className="faint">Checking…</span>
+            ) : (
+              <span className="faint">Not published</span>
+            )}
+          </dd>
+          <dt>Expires</dt>
+          <dd>{expiresAt ? new Date(Number(expiresAt) * 1000).toLocaleString() : "Never"}</dd>
+          {status === 2 && (
+            <>
+              <dt>Paid by</dt>
+              <dd>
+                {agentId !== undefined ? (
+                  <Link href={`/agents/${agentId}`}>Agent #{agentId.toString()}</Link>
+                ) : (
+                  <span className="addr">{payer ? short(payer) : "–"}</span>
+                )}
+              </dd>
+              <dt>Paid</dt>
+              <dd>{paidAt ? new Date(Number(paidAt) * 1000).toLocaleString() : "–"}</dd>
+              {(agentPaidTx || txHash) && (
+                <>
+                  <dt>Transaction</dt>
+                  <dd>{explorerTx((agentPaidTx ?? txHash)!)}</dd>
+                </>
               )}
             </>
-          ) : status === 2 ? (
-            <div className="notice good" role="status">
-              <strong>Paid</strong>
-              <span>
-                {payer ? short(payer) : "Someone"} paid this pay link{txHash && net.hasExplorer ? " · " : ""}
-                {txHash && net.hasExplorer && (
-                  <a href={txUrl(txHash)} target="_blank" rel="noreferrer">
-                    view transaction
-                  </a>
-                )}
-              </span>
-            </div>
-          ) : !open ? (
-            <div className="notice warn" role="status">
-              <strong>{status === 3 ? "Cancelled by the vendor" : "This pay link has expired"}</strong>
-              <span>It can no longer be paid.</span>
-            </div>
-          ) : (
-            <>
-              <div className="modes" role="radiogroup" aria-label="Payment mode">
-                {(
-                  [
-                    { id: "gasless", title: "Gasless", tag: "EIP-3009", desc: gaslessAvailable ? "Sign once. A relayer submits it. You need no tQDAY." : "Off: the relayer isn't configured." },
-                    { id: "standard", title: "Standard", tag: "approve + pay", desc: "Two wallet transactions. You pay gas in tQDAY." },
-                  ] as const
-                ).map((m) => (
+          )}
+        </dl>
+
+        {events.data?.document && (
+          <details className="disclosure">
+            <summary>View invoice</summary>
+            <pre className="doc">{events.data.document}</pre>
+          </details>
+        )}
+
+        {status === 1 && !expired && (
+          <>
+            <div className="divider" />
+            <div className="stack" style={{ gap: 10 }}>
+              <div className="segmented" role="radiogroup" aria-label="Payment method">
+                {(["gasless", "standard"] as const).map((m) => (
                   <button
-                    key={m.id}
+                    key={m}
                     type="button"
                     role="radio"
-                    className="mode"
-                    aria-checked={mode === m.id}
-                    disabled={busy || (m.id === "gasless" && !gaslessAvailable)}
+                    aria-checked={mode === m}
+                    disabled={busy || (m === "gasless" && !gaslessAvailable)}
                     onClick={() => {
-                      setMode(m.id);
+                      setMode(m);
                       setStep(0);
                       setPhase("idle");
                       setError(null);
                     }}
                   >
-                    <span className="mode-top">
-                      {m.title}
-                      <span className="tag">{m.tag}</span>
-                    </span>
-                    <span className="mode-desc">{m.desc}</span>
+                    {m === "gasless" ? "Gasless" : "Standard"}
                   </button>
                 ))}
               </div>
-              <ol className="steps">
-                {STEPS[mode].map((s, i) => {
-                  const done = step > i;
-                  const active = busy && step === i;
-                  return (
-                    <li key={s.title} className={`step ${done ? "done" : active ? "active" : ""}`}>
-                      <div className="step-dot">{done ? <CheckIcon /> : i + 1}</div>
-                      <div className="step-body">
-                        <div className="step-top">
-                          <span className="step-title">{s.title}</span>
-                          <span className="step-state">{done ? "Done" : active ? "In progress…" : "Waiting"}</span>
-                        </div>
-                        <p className="step-who">{s.who}</p>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ol>
-              {!enoughBalance && (
-                <div className="notice warn" role="status">
-                  <strong>Not enough tUSD8</strong>
-                  <span>
-                    You need {amount !== undefined ? fmt(amount) : ""} tUSD8. See <Link href="/setup">Setup</Link> for test tokens.
-                  </span>
-                </div>
-              )}
-              {error && (
-                <div className="notice bad" role="alert">
-                  <strong>Payment didn&apos;t go through</strong>
-                  <span>{error}</span>
-                </div>
-              )}
-              <button type="button" className="btn big block" disabled={!onChain || busy || !enoughBalance} onClick={onPay}>
-                {!isConnected
-                  ? "Connect a wallet to pay"
-                  : !onChain
-                    ? "Switch network to pay"
-                    : busy
-                      ? ["Check your wallet…", mode === "gasless" ? "Waiting for relayer…" : "Check your wallet…", "Confirming…"][step] ?? "Working…"
-                      : `${mode === "gasless" ? "Sign & pay" : "Approve & pay"} ${amount !== undefined ? fmt(amount) : ""} tUSD8`}
-              </button>
               <p className="fine">
-                {mode === "gasless" ? "The signature is valid for 10 minutes, for this exact amount, and only for this pay link." : "The approval is for the exact amount, never unlimited."}
+                {mode === "gasless"
+                  ? "Sign once. A relayer submits it, so you need no tQDAY. Valid 10 minutes, for this amount and this link only."
+                  : gaslessAvailable
+                    ? "Approve the exact amount, then pay. Two transactions; you pay gas in tQDAY."
+                    : "Gasless is off on this server. Approve the exact amount, then pay. You pay gas in tQDAY."}
               </p>
-              {isPayee && (
-                <button type="button" className="btn ghost small" onClick={onCancel}>
-                  Cancel this pay link
-                </button>
+            </div>
+
+            {!enoughBalance && (
+              <div className="notice warn" role="status">
+                Your wallet holds less than {amount !== undefined ? fmt(amount) : ""} tUSD8. <Link href="/setup">Get test tokens</Link>
+              </div>
+            )}
+            {error && (
+              <div className="notice bad" role="alert">
+                <strong>Payment didn&apos;t go through</strong>
+                <span>{error}</span>
+              </div>
+            )}
+
+            <div className="stack" style={{ gap: 10 }}>
+              <button type="button" className="btn large block" disabled={!onChain || busy || !enoughBalance} onClick={onPay}>
+                {!isConnected ? "Connect a wallet to pay" : !onChain ? "Switch network to pay" : busy ? "Processing…" : `Pay ${amount !== undefined ? fmt(amount) : ""} tUSD8`}
+              </button>
+              {busy && (
+                <p className="progress-text" aria-live="polite">
+                  {PROGRESS[mode][step] ?? "Working…"}
+                </p>
               )}
+            </div>
+            {isPayee && (
+              <button type="button" className="link-btn fine" style={{ alignSelf: "center" }} onClick={onCancel}>
+                Cancel this pay link
+              </button>
+            )}
+          </>
+        )}
+
+        {status === 3 && <div className="notice">The vendor cancelled this pay link. It can no longer be paid.</div>}
+        {status === 1 && expired && <div className="notice">This pay link has expired. It can no longer be paid.</div>}
+        {status === 2 && phase === "done" && (
+          <div className="notice good" role="status">
+            Payment received. The vendor has been paid.
+          </div>
+        )}
+      </section>
+
+      {status === 2 && agentId !== undefined && (isPayee || rated || rating.tx) && (
+        <section className="card stack" aria-label="Rate the agent">
+          <div>
+            <h2>Rate this payment</h2>
+            <p className="muted" style={{ marginTop: 4 }}>
+              Your rating goes to the agent&apos;s ERC-8004 reputation and adjusts its spending limits.
+            </p>
+          </div>
+          {rated || rating.tx ? (
+            <div className="notice good" role="status">
+              Rated. Thanks, it&apos;s recorded on chain.
+            </div>
+          ) : (
+            <>
+              <div className="segmented" role="radiogroup" aria-label="Score out of 100">
+                {[0, 25, 50, 75, 100].map((s) => (
+                  <button key={s} type="button" role="radio" aria-checked={score === s} onClick={() => setScore(s)}>
+                    {s}
+                  </button>
+                ))}
+              </div>
+              <p className="fine">80 or more raises its limits, up to the owner&apos;s ceiling. Below 50 lowers them; below 25 freezes the agent.</p>
+              {rating.error && (
+                <div className="notice bad" role="alert">
+                  {rating.error}
+                </div>
+              )}
+              <button type="button" className="btn block" disabled={score === null || rating.busy || !onChain} onClick={onRate}>
+                {rating.busy ? "Confirm in your wallet…" : score === null ? "Choose a score" : `Submit ${score}/100`}
+              </button>
             </>
           )}
         </section>
-      </div>
+      )}
     </main>
   );
 }

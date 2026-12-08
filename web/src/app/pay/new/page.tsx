@@ -81,83 +81,83 @@ export default function NewPayLinkPage() {
   if (created) {
     const url = `${typeof window !== "undefined" ? window.location.origin : ""}/pay/${created.id}`;
     return (
-      <main className="shell">
-        <div className="page-head">
-          <div>
-            <p className="eyebrow">Pay link created</p>
-            <h1>Pay link #{created.id.toString()}</h1>
-            <p className="lede">Share the link with a person, or hand the invoice document to the PayBound agent.</p>
+      <main className="shell narrow">
+        <section className="card stack" style={{ gap: 20 }}>
+          <div className="between">
+            <h1 style={{ fontSize: 20 }}>Pay link #{created.id.toString()} is live</h1>
+            <span className="badge good">Created</span>
           </div>
-        </div>
-        {created.mismatch && (
-          <div className="notice warn" role="status">
-            <strong>Someone else created a pay link at the same moment</strong>
-            <span>The document says a different invoice number. Create a new one so the agent can match it.</span>
-          </div>
-        )}
-        <div className="grid-2">
-          <section className="card stack">
-            <h2>Share</h2>
-            <input className="field" readOnly value={url} onFocus={(e) => e.target.select()} />
-            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-              <Link className="btn" href={`/pay/${created.id}`}>
-                Open pay link
-              </Link>
-              {net.hasExplorer && (
-                <a className="btn secondary" href={txUrl(created.tx)} target="_blank" rel="noreferrer">
-                  View transaction
-                </a>
-              )}
+          {created.mismatch && (
+            <div className="notice warn" role="status">
+              Another pay link was created at the same moment, so the document names a different number. Create a new one before handing it to
+              the agent.
             </div>
-          </section>
-          <section className="card stack">
-            <h2>Invoice document</h2>
-            <p className="sub" style={{ margin: 0 }}>
-              Its hash is on chain. The agent pays only if the document it receives matches.
-            </p>
-            <pre className="doc">{created.document}</pre>
-            <a
-              className="btn secondary small"
-              download={`paybound-invoice-${created.id}.txt`}
-              href={`data:text/plain;charset=utf-8,${encodeURIComponent(created.document)}`}
-            >
-              Download .txt
+          )}
+          <label className="field-label">
+            Share this link
+            <div className="hstack" style={{ flexWrap: "nowrap" }}>
+              <input className="field mono" readOnly value={url} onFocus={(e) => e.target.select()} />
+              <button type="button" className="btn secondary" onClick={() => navigator.clipboard?.writeText(url)}>
+                Copy
+              </button>
+            </div>
+          </label>
+          <details className="disclosure">
+            <summary>Invoice document</summary>
+            <div className="stack" style={{ gap: 10 }}>
+              <pre className="doc">{created.document}</pre>
+              <p className="fine">
+                Its hash is on chain. To have the agent pay it, save the file and run{" "}
+                <code>pnpm --filter agent pay paybound-invoice-{created.id.toString()}.txt</code>
+              </p>
+            </div>
+          </details>
+          <div className="hstack">
+            <Link className="btn" href={`/pay/${created.id}`}>
+              Open pay link
+            </Link>
+            <a className="btn secondary" download={`paybound-invoice-${created.id}.txt`} href={`data:text/plain;charset=utf-8,${encodeURIComponent(created.document)}`}>
+              Download invoice
             </a>
-            <p className="fine">
-              Agent: <code>pnpm --filter agent pay paybound-invoice-{created.id.toString()}.txt</code>
-            </p>
-          </section>
-        </div>
+            {net.hasExplorer && (
+              <a className="link-btn fine" style={{ marginLeft: "auto" }} href={txUrl(created.tx)} target="_blank" rel="noreferrer">
+                Transaction ↗
+              </a>
+            )}
+          </div>
+        </section>
       </main>
     );
   }
 
   return (
-    <main className="shell">
+    <main className="shell narrow">
       <div className="page-head">
         <div>
-          <p className="eyebrow">For vendors</p>
-          <h1>Create a pay link</h1>
-          <p className="lede">
-            Bill in tUSD8. Anyone can pay the link: a person with one signature and no gas, or an AI agent within its owner&apos;s budget.
-          </p>
+          <h1>New pay link</h1>
+          <p>Bill in tUSD8. A person can pay it with one signature, or an AI agent can pay it from its budget.</p>
         </div>
       </div>
-      <section className="card stack" style={{ maxWidth: 620 }}>
+      <section className="card stack">
         <label className="field-label">
-          Your business name (optional)
+          <span>
+            Business name <span className="faint" style={{ fontWeight: 400 }}>(optional)</span>
+          </span>
           <input className="field" value={vendor} onChange={(e) => setVendor(e.target.value)} placeholder="Acme Design Studio" maxLength={60} />
         </label>
         <label className="field-label">
-          What it&apos;s for
-          <textarea className="field" value={item} onChange={(e) => setItem(e.target.value)} maxLength={600} />
+          Description
+          <textarea className="field" value={item} onChange={(e) => setItem(e.target.value)} maxLength={600} rows={3} />
         </label>
-        <div className="row" style={{ gap: 16 }}>
-          <label className="field-label" style={{ flex: "1 1 180px" }}>
-            Amount (tUSD8)
-            <input className="field" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.trim())} />
+        <div className="field-row">
+          <label className="field-label">
+            Amount
+            <div className="input-affix">
+              <input className="field" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.trim())} style={{ paddingRight: 60 }} />
+              <span>tUSD8</span>
+            </div>
           </label>
-          <label className="field-label" style={{ flex: "1 1 180px" }}>
+          <label className="field-label">
             Expires
             <select className="field" value={expiry} onChange={(e) => setExpiry(Number(e.target.value))}>
               {EXPIRY.map((x) => (
@@ -168,17 +168,20 @@ export default function NewPayLinkPage() {
             </select>
           </label>
         </div>
-        {!amountOk && <p className="fine">Enter an amount above zero, with up to 6 decimals.</p>}
+        {!amountOk && amount !== "" && <p className="fine" style={{ color: "var(--bad)" }}>Enter an amount above zero, with up to 6 decimals.</p>}
         {error && (
           <div className="notice bad" role="alert">
             <strong>Couldn&apos;t create the pay link</strong>
             <span>{error}</span>
           </div>
         )}
-        <button type="button" className="btn big block" disabled={!onChain || !payBound || !amountOk || !item.trim() || busy} onClick={create}>
-          {!isConnected ? "Connect a wallet to create a pay link" : !onChain ? "Switch network first" : busy ? "Check your wallet…" : `Create pay link for ${amount} tUSD8`}
-        </button>
-        <p className="fine">You become the payee. One transaction; you pay a little tQDAY gas.</p>
+        <div className="divider" />
+        <div className="between">
+          <span className="fine">Payments go to your connected wallet.</span>
+          <button type="button" className="btn" disabled={!onChain || !payBound || !amountOk || !item.trim() || busy} onClick={create}>
+            {!isConnected ? "Connect a wallet" : !onChain ? "Switch network" : busy ? "Confirm in your wallet…" : "Create pay link"}
+          </button>
+        </div>
       </section>
     </main>
   );

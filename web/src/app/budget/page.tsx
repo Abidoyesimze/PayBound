@@ -100,16 +100,12 @@ export default function BudgetPage() {
     <main className="shell">
       <div className="page-head">
         <div>
-          <p className="eyebrow">For agent owners</p>
-          <h1>Agent budgets</h1>
-          <p className="lede">
-            A budget (mandate) is tUSD8 you lock in PayBound for one ERC-8004 agent. The contract checks every payment the agent makes against these
-            limits. Ratings from vendors scale the limits, up to the ceiling you set.
-          </p>
+          <h1>Budgets</h1>
+          <p>tUSD8 you lock in PayBound for one agent. The contract checks every payment against these limits; vendor ratings scale them.</p>
         </div>
         {mine.length > 0 && mine.length !== mandates.length && (
-          <button type="button" className="btn secondary small" onClick={() => setShowAll((v) => !v)}>
-            {showAll ? "Show only mine" : "Show all budgets"}
+          <button type="button" className="btn secondary" onClick={() => setShowAll((v) => !v)}>
+            {showAll ? "Only mine" : "All budgets"}
           </button>
         )}
       </div>
@@ -117,16 +113,14 @@ export default function BudgetPage() {
       {!payBound ? (
         <div className="card empty">PayBound isn&apos;t deployed on {net.label}.</div>
       ) : count.isLoading || base.isLoading ? (
-        <div className="card empty">Reading budgets…</div>
+        <div className="card empty">Loading budgets…</div>
       ) : shown.length === 0 ? (
         <div className="card empty">
-          No budgets yet. Open one from the agent package: <code>pnpm --filter agent setup-demo</code>.
+          No budgets yet. Open one with <code>pnpm --filter agent setup-demo</code>.
         </div>
       ) : (
         <div className="stack">
-          {address && mine.length === 0 && (
-            <p className="fine">You don&apos;t own a budget, so these are read-only. Connect the owner wallet to manage one.</p>
-          )}
+          {address && mine.length === 0 && <p className="fine">You don&apos;t own any of these budgets. Connect the owner&apos;s wallet to manage one.</p>}
           {shown.map((m) => (
             <MandateCard
               key={m.id.toString()}
@@ -156,20 +150,20 @@ function MandateCard({ m, trust, isOwner, onChange }: { m: MandateView; trust?: 
 
   const expired = m.validUntil !== 0n && Date.now() / 1000 > Number(m.validUntil);
   const [ratings, scoreX100] = trust ?? [0, 0];
-  const multiplier = m.multiplierBps !== undefined ? Number(m.multiplierBps) / 100 : undefined;
+  const multiplier = m.multiplierBps !== undefined ? Number(m.multiplierBps) / 10_000 : undefined;
   const [spent, remaining] = m.daily ?? [0n, 0n];
   const dailyLimit = m.effective?.[1] ?? m.dailyCap;
   const usedPct = dailyLimit > 0n ? Math.min(100, Number((spent * 10_000n) / dailyLimit) / 100) : 0;
   const amountOk = /^\d+(\.\d{1,6})?$/.test(amount) && Number(amount) > 0;
 
   const status = !m.active ? (
-    <span className="status-pill idle">Paused</span>
+    <span className="badge">Paused</span>
   ) : expired ? (
-    <span className="status-pill bad">Expired</span>
+    <span className="badge bad">Expired</span>
   ) : multiplier === 0 ? (
-    <span className="status-pill bad">Frozen by ratings</span>
+    <span className="badge bad">Frozen by ratings</span>
   ) : (
-    <span className="status-pill good">Active</span>
+    <span className="badge good">Active</span>
   );
 
   async function run(label: string, fn: () => Promise<Hash>) {
@@ -211,110 +205,123 @@ function MandateCard({ m, trust, isOwner, onChange }: { m: MandateView; trust?: 
   }
 
   const disabled = !onChain || busy !== null;
+  const label = (l: string, idle: string) => (busy === l ? "Confirm in wallet…" : idle);
 
   return (
-    <section className="card stack" aria-label={`Budget ${m.id}`}>
-      <div className="page-head" style={{ marginBottom: 0 }}>
-        <div>
-          <h2 style={{ marginBottom: 4 }}>
-            Budget #{m.id.toString()} · <Link href={`/agents/${m.agentId}`}>agent #{m.agentId.toString()}</Link>
-          </h2>
-          <p className="fine" style={{ margin: 0 }}>
-            Owner {short(m.owner)}
-            {isOwner ? " (you)" : ""}
-          </p>
+    <section className="card flush" aria-label={`Budget ${m.id}`}>
+      <div className="card-head">
+        <div className="hstack" style={{ gap: 10 }}>
+          <h2>Budget #{m.id.toString()}</h2>
+          {status}
         </div>
-        {status}
+        <span className="fine">
+          <Link href={`/agents/${m.agentId}`}>Agent #{m.agentId.toString()}</Link> · owner <span className="addr">{short(m.owner)}</span>
+          {isOwner ? " (you)" : ""}
+        </span>
       </div>
 
-      <div className="grid-4">
-        <Figure label="Balance" value={`${fmt(m.balance)} tUSD8`} />
-        <Figure label="Per payment now" value={m.effective ? `${fmt(m.effective[0])}` : "—"} hint={`base ${fmt(m.perPaymentCap)}`} />
-        <Figure label="Per day now" value={m.effective ? `${fmt(m.effective[1])}` : "—"} hint={`base ${fmt(m.dailyCap)}`} />
+      <div className="metrics inset" style={{ borderTop: 0 }}>
+        <Figure label="Balance" value={fmt(m.balance)} hint="tUSD8" />
+        <Figure label="Per payment" value={m.effective ? fmt(m.effective[0]) : "–"} hint={`Base ${fmt(m.perPaymentCap)}`} />
+        <Figure label="Per day" value={m.effective ? fmt(m.effective[1]) : "–"} hint={`Base ${fmt(m.dailyCap)}`} />
         <Figure
           label="Trust"
-          value={ratings > 0 ? `${(scoreX100 / 100).toFixed(0)}/100` : "unrated"}
-          hint={`${ratings} rating${ratings === 1 ? "" : "s"} · limits ×${multiplier ?? "—"}`}
+          value={ratings > 0 ? `${(scoreX100 / 100).toFixed(0)}` : "–"}
+          hint={`${ratings} rating${ratings === 1 ? "" : "s"} · ×${multiplier ?? "–"} limits`}
         />
       </div>
 
-      <div className="meter">
-        <div className="meter-top">
-          <span>Spent today: {fmt(spent)} tUSD8</span>
-          <span>{fmt(remaining)} left</span>
+      <div className="card-section stack" style={{ gap: 14 }}>
+        <div>
+          <div className="meter-top">
+            <span>Spent today {fmt(spent)} tUSD8</span>
+            <span>{fmt(remaining)} left</span>
+          </div>
+          <div className="meter-bar">
+            <span style={{ width: `${usedPct}%` }} />
+          </div>
         </div>
-        <div className="meter-bar">
-          <span style={{ width: `${usedPct}%` }} />
+        <div className="facts">
+          <span>{m.payeeAllowlist ? "Approved payees only" : "Any payee"}</span>
+          <span>{m.payeeAllowlist ? `Trusted agents up to ×${m.maxBoostBps / 10_000}` : "No trust boost"}</span>
+          <span>{m.validUntil === 0n ? "No expiry" : `${expired ? "Expired" : "Expires"} ${new Date(Number(m.validUntil) * 1000).toLocaleDateString()}`}</span>
         </div>
       </div>
 
-      <dl className="kv">
-        <dt>Payees</dt>
-        <dd>{m.payeeAllowlist ? "Approved payees only" : "Any payee"}</dd>
-        <dt>Boost ceiling</dt>
-        <dd>
-          ×{m.maxBoostBps / 10_000} {m.payeeAllowlist ? "for trusted agents (score 80+, 3+ ratings)" : "(needs the payee allowlist on)"}
-        </dd>
-        <dt>Valid until</dt>
-        <dd>{m.validUntil === 0n ? "No expiry" : new Date(Number(m.validUntil) * 1000).toLocaleString()}</dd>
-      </dl>
-
       {isOwner && (
-        <div className="stack" style={{ gap: 12, borderTop: "1px solid var(--line)", paddingTop: 16 }}>
-          <div className="mandate-actions">
-            <button type="button" className={`btn small ${m.active ? "warn" : ""}`} disabled={disabled} onClick={() => run(m.active ? "Pause" : "Resume", () => write("setActive", [m.id, !m.active]))}>
-              {busy === "Pause" || busy === "Resume" ? "Check your wallet…" : m.active ? "Pause agent (kill switch)" : "Resume agent"}
-            </button>
-            {expired && (
+        <details className="card-section disclosure">
+          <summary>Manage</summary>
+          <div className="manage">
+            <span>Agent</span>
+            <div className="controls">
               <button
                 type="button"
-                className="btn small secondary"
+                className={`btn ${m.active ? "danger" : ""}`}
                 disabled={disabled}
-                onClick={() => run("Extend", () => write("setValidUntil", [m.id, BigInt(Math.floor(Date.now() / 1000) + 14 * 86_400)]))}
+                onClick={() => run(m.active ? "Pause" : "Resume", () => write("setActive", [m.id, !m.active]))}
               >
-                Extend 14 days
+                {m.active ? label("Pause", "Pause agent") : label("Resume", "Resume agent")}
               </button>
-            )}
-          </div>
-          <div className="mandate-actions">
-            <input className="field" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.trim())} aria-label="Amount in tUSD8" />
-            <button type="button" className="btn small secondary" disabled={disabled || !amountOk} onClick={() => run("Fund", fund)}>
-              {busy === "Fund" ? "Check your wallet…" : "Add tUSD8"}
-            </button>
-            <button
-              type="button"
-              className="btn small secondary"
-              disabled={disabled || !amountOk || parseUnits(amountOk ? amount : "0", 6) > m.balance}
-              onClick={() => run("Withdraw", () => write("withdrawMandate", [m.id, parseUnits(amount, 6)]))}
-            >
-              {busy === "Withdraw" ? "Check your wallet…" : "Withdraw"}
-            </button>
-          </div>
-          {m.payeeAllowlist && (
-            <div className="mandate-actions">
-              <input className="field" value={payee} onChange={(e) => setPayee(e.target.value.trim())} placeholder="Vendor wallet 0x…" aria-label="Payee address" />
-              <button type="button" className="btn small secondary" disabled={disabled || !isAddress(payee)} onClick={() => run("Approve payee", () => write("setPayee", [m.id, payee, true]))}>
-                Approve payee
+              {expired && (
+                <button
+                  type="button"
+                  className="btn secondary"
+                  disabled={disabled}
+                  onClick={() => run("Extend", () => write("setValidUntil", [m.id, BigInt(Math.floor(Date.now() / 1000) + 14 * 86_400)]))}
+                >
+                  {label("Extend", "Extend 14 days")}
+                </button>
+              )}
+            </div>
+
+            <span>Funds</span>
+            <div className="controls">
+              <div className="input-affix" style={{ flex: "1 1 180px" }}>
+                <input className="field" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.trim())} aria-label="Amount in tUSD8" style={{ paddingRight: 60 }} />
+                <span>tUSD8</span>
+              </div>
+              <button type="button" className="btn secondary" disabled={disabled || !amountOk} onClick={() => run("Fund", fund)}>
+                {label("Fund", "Add")}
               </button>
-              <button type="button" className="btn small ghost" disabled={disabled || !isAddress(payee)} onClick={() => run("Remove payee", () => write("setPayee", [m.id, payee, false]))}>
-                Remove
+              <button
+                type="button"
+                className="btn secondary"
+                disabled={disabled || !amountOk || parseUnits(amountOk ? amount : "0", 6) > m.balance}
+                onClick={() => run("Withdraw", () => write("withdrawMandate", [m.id, parseUnits(amount, 6)]))}
+              >
+                {label("Withdraw", "Withdraw")}
               </button>
             </div>
-          )}
+
+            {m.payeeAllowlist && (
+              <>
+                <span>Payees</span>
+                <div className="controls">
+                  <input className="field mono" value={payee} onChange={(e) => setPayee(e.target.value.trim())} placeholder="0x… vendor wallet" aria-label="Payee address" />
+                  <button type="button" className="btn secondary" disabled={disabled || !isAddress(payee)} onClick={() => run("Approve payee", () => write("setPayee", [m.id, payee, true]))}>
+                    {label("Approve payee", "Approve")}
+                  </button>
+                  <button type="button" className="btn secondary" disabled={disabled || !isAddress(payee)} onClick={() => run("Remove payee", () => write("setPayee", [m.id, payee, false]))}>
+                    {label("Remove payee", "Remove")}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
           {result && (
-            <div className={`notice ${result.ok ? "good" : "bad"}`} role={result.ok ? "status" : "alert"}>
+            <div className={`notice ${result.ok ? "good" : "bad"}`} role={result.ok ? "status" : "alert"} style={{ marginTop: 14 }}>
               <span>
                 {result.text}{" "}
                 {result.tx && net.hasExplorer && (
                   <a href={txUrl(result.tx)} target="_blank" rel="noreferrer">
-                    View transaction
+                    View transaction ↗
                   </a>
                 )}
               </span>
             </div>
           )}
-          {!onChain && <p className="fine">Connect the owner wallet on {net.label} to manage this budget.</p>}
-        </div>
+          {!onChain && <p className="fine" style={{ marginTop: 12 }}>Connect the owner&apos;s wallet on {net.label} to make changes.</p>}
+        </details>
       )}
     </section>
   );
@@ -322,10 +329,10 @@ function MandateCard({ m, trust, isOwner, onChange }: { m: MandateView; trust?: 
 
 function Figure({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <div className="stat" style={{ padding: 0 }}>
-      <span className="fine">{label}</span>
-      <span style={{ fontSize: 20, fontWeight: 600 }}>{value}</span>
-      {hint && <span className="fine">{hint}</span>}
+    <div className="metric">
+      <span className="metric-label">{label}</span>
+      <span className="metric-value">{value}</span>
+      {hint && <span className="metric-hint">{hint}</span>}
     </div>
   );
 }
