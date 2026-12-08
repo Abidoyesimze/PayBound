@@ -3,7 +3,7 @@
  * with this machine's agent key.
  */
 import { readFileSync } from "node:fs";
-import { extname } from "node:path";
+import { extname, relative } from "node:path";
 import { keccak256, type Hex, type PublicClient } from "viem";
 import { payBoundAbi, txUrl } from "@paybound/core";
 import { runAgent, type AgentResult, type ImageMediaType, type InvoiceDocument } from "./core";
@@ -24,9 +24,11 @@ export async function handleInvoice(documentPath: string, agent: Wallet, mandate
   const bytes = readFileSync(documentPath);
   const imageType = IMAGE_TYPES[extname(documentPath).toLowerCase()];
   const hashes = [keccak256(bytes)];
+  // Logged in agent/proof, which is public: a path relative to the agent package, never an absolute one.
+  const label = relative(process.cwd(), documentPath) || documentPath;
   const doc: InvoiceDocument = imageType
-    ? { kind: "image", data: bytes, mediaType: imageType, hashes, label: documentPath }
-    : { kind: "text", text: bytes.toString("utf8"), hashes, label: documentPath };
+    ? { kind: "image", data: bytes, mediaType: imageType, hashes, label }
+    : { kind: "text", text: bytes.toString("utf8"), hashes, label };
 
   const transcript: string[] = [];
   const log = (line: string) => {

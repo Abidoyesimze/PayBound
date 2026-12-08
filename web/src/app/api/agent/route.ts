@@ -25,6 +25,7 @@ const MAX_CHARS = 8_000;
 const PER_IP_PER_10_MIN = 6;
 const DAILY_RUNS = Number(process.env.AGENT_DAILY_RUN_LIMIT ?? 200);
 const DECISIONS_LOG = join(process.cwd(), "../agent/proof/decisions.jsonl");
+const PROOF_LOG = join(process.cwd(), "../agent/proof/44005.jsonl");
 const STATE = join(process.cwd(), "../agent/proof/state.json");
 const EXAMPLES = [
   { label: "Normal invoice", file: "01-legit.txt" },
@@ -187,6 +188,8 @@ export async function POST(req: Request) {
               const hash = await walletClient.writeContract({ ...request, type: "legacy" } as Parameters<typeof walletClient.writeContract>[0]);
               const receipt = await publicClient.waitForTransactionReceipt({ hash });
               if (receipt.status !== "success") throw new Error(`agentPay reverted: ${txUrl(hash)}`);
+              const proof = { step: `Claude agent pays pay link #${invoiceId} (web chat)`, hash, url: txUrl(hash), at: new Date().toISOString(), block: Number(receipt.blockNumber) };
+              void appendFile(PROOF_LOG, JSON.stringify(proof) + "\n").catch(() => {});
               return hash;
             },
           },

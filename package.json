@@ -14,7 +14,8 @@
     "typecheck": "pnpm -r typecheck",
     "example": "pnpm --filter examples run",
     "check:shanghai": "node tools/check-shanghai.mjs contracts/out",
-    "sync": "pnpm --filter @paybound/core sync"
+    "sync": "pnpm --filter @paybound/core sync",
+    "proof": "node tools/proof-table.mjs"
   },
   "pnpm": {
     "overrides": {

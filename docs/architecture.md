@@ -10,8 +10,9 @@ flowchart LR
     C[Customer<br/>pays by hand]
   end
   subgraph Off-chain
-    A[Claude agent<br/>reads invoice, checks limits]
-    W[Web app<br/>pay links, live feed]
+    A[Claude agent + host guard<br/>agent/src/core.ts]
+    W[Web app<br/>pay links, agent chat, live feed]
+    R[Relayer<br/>/api/relay]
   end
   subgraph Aevum testnet
     PB[PayBound]
@@ -23,6 +24,9 @@ flowchart LR
   O -- openMandate: caps, payees, deposit --> PB
   V -- createInvoice --> PB
   C -- payInvoice --> PB
+  C -- signs EIP-3009 --> R
+  R -- payInvoiceWithAuthorization --> PB
+  W -- pasted invoice --> A
   A -- checkAgentPayment / agentPay --> PB
   PB -- who may spend? --> ID
   PB -- move funds --> T
@@ -97,10 +101,14 @@ Why it holds up:
 **Agent payment.**
 1. The owner registers the agent in `IdentityRegistry` and binds the agent's wallet. The agent's key signs an EIP-712 consent.
 2. The owner calls `openMandate` with the caps, approved payees and a deposit.
-3. The agent receives an invoice (text or photo). Claude extracts the payee, amount and memo, and matches it to an on-chain invoice.
-4. The agent calls `checkAgentPayment`. If the result isn't `None`, it refuses and explains why.
-5. The agent calls `agentPay` with the hash of its written reason, anchoring the justification on chain.
-6. The vendor rates the agent, and the agent's limits adjust.
+3. The agent receives an invoice: pasted into the web chat (`/agent`, which runs `/api/agent` on the server), a pay link number, or a text or image file given to the CLI (`pnpm --filter agent pay`). The invoice is untrusted data.
+4. Claude calls `read_invoice`: the on-chain invoice, and whether the document's keccak256 matches the hash the vendor recorded. A pasted text may differ only in line endings or a trailing newline.
+5. Claude calls `check_budget`, which runs `checkAgentPayment`. If the result isn't `None`, it declines and says which rule failed.
+6. To pay, Claude calls `pay_invoice`. The host code (not the model) re-checks the hash and the dry run, and only then signs `agentPay` with the hash of Claude's written reason, anchoring the justification on chain.
+7. The contract applies every rule again. A transaction that skips steps 4 to 6 still reverts with `PaymentRefused`.
+8. The vendor rates the agent, and the agent's limits adjust.
+
+Both the CLI and the web chat run the same loop (`agent/src/core.ts`). The agent's key stays on the machine that runs it; the web chat's browser never sees it. Declines send no transaction, so they are logged to `agent/proof/decisions.jsonl` and shown in the Activity feed.
 
 ## Platform notes
 
