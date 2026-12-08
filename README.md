@@ -4,7 +4,7 @@
 
 Built for **Aevum Builder Challenge #1** (QDay on DoraHacks). Based on [Aevum Starter Kit](https://github.com/qday-io/aevum-starter-kit) (MIT, PQA Labs).
 
-> Status: contracts and tests are done; deployment, the agent and the web app are in progress.
+> Status: contracts are deployed on Aevum testnet; the agent and the web app are in progress.
 
 ## What's in it
 
@@ -61,7 +61,16 @@ make deploy-aevum ACCOUNT=aevum-deployer    # writes contracts/deployments/44005
 | tUSD8 | `0x456569838f1d43009A91ebA4263147Afd7233483` (6 decimals, EIP-2612 and EIP-3009) |
 | Test tokens | QDay Discord `/faucet`, or https://faucet.qday.info |
 
-The explorer's verifier isn't working yet, so the deployed addresses and the exact source commit will be listed here once they're deployed.
+## Deployed on Aevum testnet (chain 44005)
+
+| Contract | Address | Deploy tx |
+|---|---|---|
+| PayBound | [`0x8c2Ec03a8Dd89A521FE1cdCa1FCbc876b0eA7B0F`](https://explorer-test.qday.info/address/0x8c2Ec03a8Dd89A521FE1cdCa1FCbc876b0eA7B0F) | [`0xbe4c4e…0e04`](https://explorer-test.qday.info/tx/0xbe4c4eac1bb265716cef5b9b06aac25f78a8a8032c5ea0643a42f2dc25110e04) |
+| ERC-8004 IdentityRegistry | [`0x2389A18a3409D4B96bBf038Ab2741BdD8c4Ca247`](https://explorer-test.qday.info/address/0x2389A18a3409D4B96bBf038Ab2741BdD8c4Ca247) | [`0x22ab00…ea94`](https://explorer-test.qday.info/tx/0x22ab00110ec949e3c83e552858a2f6bdf679423e0eca9bbc02a127e7b829ea94) |
+| ERC-8004 ReputationRegistry | [`0xA13994C9FB29FafdC60d6e31Ca47afFA57F177De`](https://explorer-test.qday.info/address/0xA13994C9FB29FafdC60d6e31Ca47afFA57F177De) | [`0xa79add…1283`](https://explorer-test.qday.info/tx/0xa79addc37c19d7ec769d196bc4b95372833a43a3cd5a8104b26916928f6e1283) |
+| tUSD8 (QDay) | [`0x456569838f1d43009A91ebA4263147Afd7233483`](https://explorer-test.qday.info/address/0x456569838f1d43009A91ebA4263147Afd7233483) | |
+
+Deployed at block 5188050 from source commit [`b4bb100`](../../tree/b4bb100) (the contracts haven't changed since). The explorer's verifier isn't working yet, as the starter kit notes, so the source is linked here instead. Build settings: solc 0.8.24, `evm_version = shanghai`, optimizer 200 runs, `via_ir`. Addresses are also in [contracts/deployments/44005.json](contracts/deployments/44005.json), and the broadcast log is in [contracts/broadcast/](contracts/broadcast/Deploy.s.sol/44005/run-latest.json).
 
 ## Credits and licenses
 

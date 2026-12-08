@@ -1,0 +1,8 @@
+{
+  "chainId": 44005,
+  "deployedAtBlock": 5188050,
+  "identityRegistry": "0x2389A18a3409D4B96bBf038Ab2741BdD8c4Ca247",
+  "payBound": "0x8c2Ec03a8Dd89A521FE1cdCa1FCbc876b0eA7B0F",
+  "reputationRegistry": "0xA13994C9FB29FafdC60d6e31Ca47afFA57F177De",
+  "tUSD8": "0x456569838f1d43009A91ebA4263147Afd7233483"
+}
