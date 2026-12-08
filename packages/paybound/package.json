@@ -1,0 +1,16 @@
+{
+  "name": "@paybound/core",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "PayBound ABIs, deployed addresses and refusal messages, shared by the web app, the agent and scripts.",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": {
+    "sync": "node scripts/sync.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": { "@aevum-kit/aevum": "workspace:*" },
+  "peerDependencies": { "viem": "2.57.12" },
+  "devDependencies": { "viem": "2.57.12", "typescript": "5.9.3" }
+}

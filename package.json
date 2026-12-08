@@ -1,8 +1,8 @@
 {
-  "name": "aevum-starter-kit",
+  "name": "paybound",
   "version": "0.1.0",
   "private": true,
-  "description": "Starter kit for building on QDay Aevum testnet: Foundry contracts, a Next.js app and TypeScript examples.",
+  "description": "Pay links for people, bounded budgets for AI agents: tUSD8 on QDay Aevum testnet with ERC-8004 identity and reputation. Based on Aevum Starter Kit (MIT, PQA Labs).",
   "license": "MIT",
   "packageManager": "pnpm@10.8.1",
   "engines": {
@@ -13,7 +13,8 @@
     "build": "pnpm --filter web build",
     "typecheck": "pnpm -r typecheck",
     "example": "pnpm --filter examples run",
-    "check:shanghai": "node tools/check-shanghai.mjs contracts/out"
+    "check:shanghai": "node tools/check-shanghai.mjs contracts/out",
+    "sync": "pnpm --filter @paybound/core sync"
   },
   "pnpm": {
     "overrides": {
