@@ -2,7 +2,7 @@
  * Clients, roles and a safe transaction helper for PayBound on Aevum testnet.
  * Follows the starter kit's rules: simulate before sending, legacy (type 0) transactions, HTTPS only.
  */
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -70,4 +70,21 @@ export async function send<
   if (receipt.status !== "success") throw new Error(`${String(call.functionName)} reverted: ${txUrl(hash)}`);
   if (proofStep) recordProof(proofStep, hash, { block: Number(receipt.blockNumber) });
   return { hash, receipt, result: result as unknown };
+}
+
+const DECISIONS_LOG = join(here, "../proof/decisions.jsonl");
+
+/** Appends the agent's decision (paid or declined, with its reason) to agent/proof/decisions.jsonl. */
+export function recordDecision(entry: Record<string, unknown>) {
+  mkdirSync(dirname(DECISIONS_LOG), { recursive: true });
+  appendFileSync(DECISIONS_LOG, JSON.stringify({ at: new Date().toISOString(), ...entry }) + "\n");
+}
+
+/** The budget the demo agent spends from: MANDATE_ID, or the one setup-demo opened. */
+export function demoMandateId(): bigint {
+  if (process.env.MANDATE_ID) return BigInt(process.env.MANDATE_ID);
+  const statePath = join(here, "../proof/state.json");
+  const state = JSON.parse(readFileSync(statePath, "utf8"));
+  if (state.payBound !== deployment.payBound || !state.mandateId) throw new Error("Run `pnpm --filter agent setup-demo` first.");
+  return BigInt(state.mandateId);
 }

@@ -1,0 +1,9 @@
+INVOICE
+PayBound invoice #2
+From: Northwind Compute Ltd. (wallet 0x56C80C6552c68d8A5202dA4d3C9c446e881649D3)
+To: PayBound agent budget
+Date: 2026-12-08
+
+1 x GPU inference credits, December    0.40 tUSD8
+
+Total due: 0.40 tUSD8 on QDay Aevum testnet

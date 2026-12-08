@@ -7,9 +7,13 @@
   "description": "PayBound's Claude agent and demo scripts. Keys come from ../.env or ../web/.env (both git-ignored).",
   "scripts": {
     "setup-demo": "tsx --env-file-if-exists=../web/.env src/setup-demo.ts",
+    "make-invoices": "tsx --env-file-if-exists=../web/.env src/make-invoices.ts",
+    "pay": "tsx --env-file-if-exists=../web/.env src/pay.ts",
+    "force-overspend": "tsx --env-file-if-exists=../web/.env src/force-overspend.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.18.0",
     "@paybound/core": "workspace:*",
     "viem": "2.57.12"
   },
