@@ -10,7 +10,7 @@ Built for **Aevum Builder Challenge #1** (QDay on DoraHacks). Based on [Aevum St
 
 | Part | Where | What it does |
 |---|---|---|
-| `PayBound` | [contracts/src/PayBound.sol](contracts/src/PayBound.sol) | Pay links (standard and gasless EIP-3009), agent budgets with per-payment and daily caps, approved payees, a kill switch, and reputation-bounded limits |
+| `PayBound` | [contracts/src/PayBound.sol](contracts/src/PayBound.sol) | Pay links (standard and gasless EIP-3009), agent budgets with per-payment and daily caps, an expiry time, approved payees, a kill switch, and reputation-bounded limits |
 | ERC-8004 registries | [contracts/src/erc8004/](contracts/src/erc8004/) | Identity (agents as ERC-721, with a signed `agentWallet`) and Reputation (`giveFeedback`, `getSummary`), following the EIP interface |
 | `@paybound/core` | [packages/paybound/](packages/paybound/) | ABIs, deployed addresses and refusal messages for the app and the agent |
 | `@aevum-kit/aevum` | [packages/aevum/](packages/aevum/) | From the starter kit: chain config, tUSD8, EIP-3009 typed data, `getLogsChunked` |
@@ -21,7 +21,7 @@ Built for **Aevum Builder Challenge #1** (QDay on DoraHacks). Based on [Aevum St
 
 Every agent payment goes through `checkAgentPayment`, and `agentPay` reverts with the first rule that fails:
 
-1. The budget is active (the owner can pause it at any time).
+1. The budget is active (the owner can pause it at any time) and hasn't expired.
 2. The agent still belongs to the owner who funded it.
 3. The caller is the agent's registered ERC-8004 `agentWallet`.
 4. The invoice is open and not expired.
@@ -65,12 +65,12 @@ make deploy-aevum ACCOUNT=aevum-deployer    # writes contracts/deployments/44005
 
 | Contract | Address | Deploy tx |
 |---|---|---|
-| PayBound | [`0x8c2Ec03a8Dd89A521FE1cdCa1FCbc876b0eA7B0F`](https://explorer-test.qday.info/address/0x8c2Ec03a8Dd89A521FE1cdCa1FCbc876b0eA7B0F) | [`0xbe4c4e…0e04`](https://explorer-test.qday.info/tx/0xbe4c4eac1bb265716cef5b9b06aac25f78a8a8032c5ea0643a42f2dc25110e04) |
-| ERC-8004 IdentityRegistry | [`0x2389A18a3409D4B96bBf038Ab2741BdD8c4Ca247`](https://explorer-test.qday.info/address/0x2389A18a3409D4B96bBf038Ab2741BdD8c4Ca247) | [`0x22ab00…ea94`](https://explorer-test.qday.info/tx/0x22ab00110ec949e3c83e552858a2f6bdf679423e0eca9bbc02a127e7b829ea94) |
-| ERC-8004 ReputationRegistry | [`0xA13994C9FB29FafdC60d6e31Ca47afFA57F177De`](https://explorer-test.qday.info/address/0xA13994C9FB29FafdC60d6e31Ca47afFA57F177De) | [`0xa79add…1283`](https://explorer-test.qday.info/tx/0xa79addc37c19d7ec769d196bc4b95372833a43a3cd5a8104b26916928f6e1283) |
+| PayBound | [`0xC8fE39091F04e4cde7D588d5aa089587632A3B07`](https://explorer-test.qday.info/address/0xC8fE39091F04e4cde7D588d5aa089587632A3B07) | [`0xa48239…704f`](https://explorer-test.qday.info/tx/0xa482397d60f91c1defa3d8f77dfa3598ff95f315a344d4852afb17eb3fef704f) |
+| ERC-8004 IdentityRegistry | [`0x871259eBa2e148c08e75C5A9e7474b0294714Cf0`](https://explorer-test.qday.info/address/0x871259eBa2e148c08e75C5A9e7474b0294714Cf0) | [`0xab87be…e7d9`](https://explorer-test.qday.info/tx/0xab87be93f7b4da83889f0c84bd7e2c3912f7fe7927aa3d2f17b952364132e7d9) |
+| ERC-8004 ReputationRegistry | [`0x0208844fBFbD40152AA1F93EFfF3862408f11f89`](https://explorer-test.qday.info/address/0x0208844fBFbD40152AA1F93EFfF3862408f11f89) | [`0x21605b…3466`](https://explorer-test.qday.info/tx/0x21605b89cc7e07e05b2c6761d46991a31e0f221e9834d17d8277a50900093466) |
 | tUSD8 (QDay) | [`0x456569838f1d43009A91ebA4263147Afd7233483`](https://explorer-test.qday.info/address/0x456569838f1d43009A91ebA4263147Afd7233483) | |
 
-Deployed at block 5188050 from source commit [`b4bb100`](../../tree/b4bb100) (the contracts haven't changed since). The explorer's verifier isn't working yet, as the starter kit notes, so the source is linked here instead. Build settings: solc 0.8.24, `evm_version = shanghai`, optimizer 200 runs, `via_ir`. Addresses are also in [contracts/deployments/44005.json](contracts/deployments/44005.json), and the broadcast log is in [contracts/broadcast/](contracts/broadcast/Deploy.s.sol/44005/run-latest.json).
+Deployed at block 5188378 from source commit [`0716f79`](../../tree/0716f79). The explorer's verifier isn't working yet, as the starter kit notes, so the source is linked here instead. Build settings: solc 0.8.24, `evm_version = shanghai`, optimizer 200 runs, `via_ir`. Addresses are also in [contracts/deployments/44005.json](contracts/deployments/44005.json), and the broadcast log is in [contracts/broadcast/](contracts/broadcast/Deploy.s.sol/44005/run-latest.json).
 
 ## Credits and licenses
 

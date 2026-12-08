@@ -13,10 +13,10 @@ export interface PayBoundDeployment {
 export const deployments: Record<number, PayBoundDeployment> = {
   "44005": {
     "chainId": 44005,
-    "deployedAtBlock": 5188050,
-    "identityRegistry": "0x2389A18a3409D4B96bBf038Ab2741BdD8c4Ca247",
-    "payBound": "0x8c2Ec03a8Dd89A521FE1cdCa1FCbc876b0eA7B0F",
-    "reputationRegistry": "0xA13994C9FB29FafdC60d6e31Ca47afFA57F177De",
+    "deployedAtBlock": 5188378,
+    "identityRegistry": "0x871259eBa2e148c08e75C5A9e7474b0294714Cf0",
+    "payBound": "0xC8fE39091F04e4cde7D588d5aa089587632A3B07",
+    "reputationRegistry": "0x0208844fBFbD40152AA1F93EFfF3862408f11f89",
     "tUSD8": "0x456569838f1d43009A91ebA4263147Afd7233483"
   }
 };

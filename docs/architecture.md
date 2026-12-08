@@ -48,7 +48,7 @@ QDay has not opened an official ERC-8004 registry on Aevum for this challenge, s
 | Create / cancel a pay link | Anyone / its payee | `createInvoice`, `cancelInvoice` |
 | Pay a pay link | Anyone, from their wallet or gasless by signature | `payInvoice`, `payInvoiceWithAuthorization` |
 | Open a mandate for an agent | Only the agent's ERC-8004 owner | `openMandate` |
-| Fund, withdraw, change limits, approve payees, pause | Mandate owner | `_ownedMandate` |
+| Fund, withdraw, change limits or expiry, approve payees, pause | Mandate owner | `_ownedMandate` |
 | Spend from a mandate | Only the agent's current `agentWallet` | `checkAgentPayment` |
 | Rate an agent | Only the payee of an invoice that agent paid, once, never the owner | `rateAgent` |
 
@@ -56,7 +56,7 @@ QDay has not opened an official ERC-8004 registry on Aevum for this challenge, s
 
 `checkAgentPayment` returns the first rule that fails; `agentPay` reverts with that reason as `PaymentRefused(reason)`.
 
-1. The mandate is active (the owner's kill switch).
+1. The mandate is active (the owner's kill switch) and not past its `validUntil`, like a session key's expiry.
 2. The agent still belongs to the owner who opened the mandate.
 3. The caller is the agent's registered `agentWallet`.
 4. The invoice is open and not expired.
