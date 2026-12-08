@@ -6,6 +6,8 @@ PayBound lets a Claude agent pay vendor invoices in tUSD8 on QDay Aevum testnet,
 
 People can pay the same pay links too, gaslessly with a single signature (EIP-3009).
 
+**Live app: https://paybound-psi.vercel.app** · try the agent at [/agent](https://paybound-psi.vercel.app/agent)
+
 Built for **Aevum Builder Challenge #1** (QDay on DoraHacks). Based on [Aevum Starter Kit](https://github.com/qday-io/aevum-starter-kit) (MIT, PQA Labs).
 
 ## The problem
@@ -48,7 +50,7 @@ Fewer than three ratings means base limits. Only payees the agent actually paid 
 
 ## Try it
 
-The web app has five pages:
+The web app is live at https://paybound-psi.vercel.app and has five pages:
 
 | Page | For | What you can do |
 |---|---|---|
