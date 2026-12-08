@@ -36,7 +36,7 @@ interface Step {
 type Item = { kind: "text"; text: string } | { kind: "step"; step: Step };
 
 type Message =
-  | { id: number; role: "user"; text: string }
+  | { id: number; role: "user"; text: string; from?: string }
   | { id: number; role: "agent"; sent: string; items: Item[]; result?: AgentResult; error?: string; done: boolean };
 
 interface Status {
@@ -191,16 +191,7 @@ function AgentChat() {
 
   async function submit(input: string) {
     if (!input.trim() || running) return;
-    let text = input;
-    const ref = /^\s*(?:#?\s*(\d{1,12})|\S*\/pay\/(\d{1,12})\/?)\s*$/.exec(input);
-    if (ref && client && payBound) {
-      const doc = await lookup(BigInt(ref[1] ?? ref[2])).catch(() => null);
-      if (!doc) {
-        setNotice(`Pay link #${ref[1] ?? ref[2]} has no published invoice. Paste the vendor's invoice text instead.`);
-        return;
-      }
-      text = doc;
-    }
+    const text = input;
     setNotice(null);
     const userId = nextId.current++;
     const agentId = nextId.current++;
@@ -226,7 +217,9 @@ function AgentChat() {
           buffer = buffer.slice(nl + 1);
           if (!line) continue;
           const msg = JSON.parse(line);
-          if (msg.type === "event") apply(agentId, msg.event as AgentEvent);
+          if (msg.type === "document")
+            setMessages((ms) => ms.map((m) => (m.id === userId && m.role === "user" ? { ...m, text: msg.text, from: msg.invoiceId } : m)));
+          else if (msg.type === "event") apply(agentId, msg.event as AgentEvent);
           else if (msg.type === "result") updateAgent(agentId, (m) => ({ ...m, result: msg.result as AgentResult }));
           else if (msg.type === "error") updateAgent(agentId, (m) => ({ ...m, error: msg.message as string }));
         }
@@ -285,6 +278,7 @@ function AgentChat() {
             messages.map((m) =>
               m.role === "user" ? (
                 <div key={m.id} className="msg user">
+                  {m.from && <span className="fine" style={{ alignSelf: "flex-end" }}>Pay link #{m.from}&apos;s published invoice</span>}
                   <pre className="doc">{m.text}</pre>
                 </div>
               ) : (

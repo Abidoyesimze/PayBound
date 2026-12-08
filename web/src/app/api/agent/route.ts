@@ -1,9 +1,9 @@
 import { readFile, appendFile, mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { runAgent, pastedTextHashes, type AgentEvent } from "agent/core";
-import { aevumTestnet, payBoundAbi, txUrl } from "@paybound/core";
+import { aevumTestnet, getLogsChunked, payBoundAbi, txUrl } from "@paybound/core";
 import { NextResponse } from "next/server";
-import { createPublicClient, createWalletClient, http, isHex, type Hex, type PublicClient } from "viem";
+import { createPublicClient, createWalletClient, getAbiItem, http, isHex, type Address, type Hex, type PublicClient } from "viem";
 import { nonceManager, privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 import { defaultNetwork } from "@/lib/env";
 
@@ -64,6 +64,24 @@ async function mandateId(): Promise<bigint | undefined> {
   return undefined;
 }
 
+/** "6", "#6" or a …/pay/6 link: the pay link number the user means. */
+function payLinkRef(text: string): bigint | undefined {
+  const m = /^\s*(?:#?\s*(\d{1,12})|\S*\/pay\/(\d{1,12})\/?)\s*$/.exec(text);
+  return m ? BigInt(m[1] ?? m[2]) : undefined;
+}
+
+/** The invoice document the vendor published with the pay link (base64 data: URI in InvoiceCreated), or null. */
+async function publishedDocument(client: PublicClient, payBound: Address, fromBlock: bigint, invoiceId: bigint): Promise<string | null> {
+  const logs = await getLogsChunked(client, {
+    address: payBound,
+    event: getAbiItem({ abi: payBoundAbi, name: "InvoiceCreated" }),
+    args: { invoiceId },
+    fromBlock,
+  });
+  const m = /^data:text\/plain;base64,(.+)$/.exec(logs[0]?.args.uri ?? "");
+  return m ? Buffer.from(m[1], "base64").toString("utf8") : null;
+}
+
 function clientIp(req: Request): string {
   const header = process.env.TRUSTED_IP_HEADER;
   if (header) return req.headers.get(header) ?? "unknown";
@@ -116,11 +134,26 @@ export async function POST(req: Request) {
   if (typeof text !== "string" || !text.trim()) return NextResponse.json({ error: "Paste an invoice first." }, { status: 400 });
   if (text.length > MAX_CHARS) return NextResponse.json({ error: `Invoices are limited to ${MAX_CHARS.toLocaleString()} characters.` }, { status: 400 });
 
+  const transport = http(aevumTestnet.rpcUrls.default.http[0]);
+  const publicClient = createPublicClient({ chain: aevumTestnet, transport }) as PublicClient;
+
+  // A bare pay link number or URL: hand the agent the vendor's published invoice, byte for byte.
+  let document = text;
+  const ref = payLinkRef(text);
+  if (ref !== undefined) {
+    const published = await publishedDocument(publicClient, deployment.payBound, BigInt(deployment.deployedAtBlock), ref).catch(() => null);
+    if (!published) {
+      return NextResponse.json(
+        { error: `Pay link #${ref} has no invoice published on chain (or doesn't exist). Paste the vendor's invoice text instead.` },
+        { status: 404 },
+      );
+    }
+    document = published;
+  }
+
   const limited = rateLimited(clientIp(req));
   if (limited) return NextResponse.json({ error: limited }, { status: 429 });
 
-  const transport = http(aevumTestnet.rpcUrls.default.http[0]);
-  const publicClient = createPublicClient({ chain: aevumTestnet, transport }) as PublicClient;
   const walletClient = createWalletClient({ account, chain: aevumTestnet, transport });
 
   const stream = new ReadableStream<Uint8Array>({
@@ -128,8 +161,9 @@ export async function POST(req: Request) {
       const encoder = new TextEncoder();
       const send = (obj: unknown) => controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
       try {
+        if (document !== text) send({ type: "document", text: document, invoiceId: ref?.toString() });
         const result = await runAgent(
-          { kind: "text", text, hashes: pastedTextHashes(text), label: "web chat" },
+          { kind: "text", text: document, hashes: pastedTextHashes(document), label: "web chat" },
           {
             publicClient,
             payBound: deployment.payBound,
