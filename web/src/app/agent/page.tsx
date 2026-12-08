@@ -389,7 +389,7 @@ function AgentMessage({
         .slice(-1)
         .map((it, i) => (
           <p key={i} className="msg-text">
-            {it.text}
+            <SafeLinks text={it.text} />
           </p>
         ))}
       {m.done && mismatchStep?.invoiceId && lookup && (
@@ -430,4 +430,34 @@ function MismatchHelp({ invoiceId, sent, lookup, onUse }: { invoiceId: number; s
       </button>
     </div>
   );
+}
+
+const EXPLORER = "https://explorer-test.qday.info/";
+
+/**
+ * Renders the agent's reply with [text](url) and bare URLs as links, but only for the Aevum explorer.
+ * The reply is shaped by an untrusted invoice, so any other link stays plain text (no phishing links).
+ */
+function SafeLinks({ text }: { text: string }) {
+  const parts: React.ReactNode[] = [];
+  const re = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s)]+)/g;
+  let last = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    if (m.index > last) parts.push(text.slice(last, m.index));
+    const url = m[2] ?? m[3];
+    const label = m[1] ?? (url.includes("/tx/") ? `${url.split("/tx/")[1].slice(0, 10)}…` : url);
+    parts.push(
+      url.startsWith(EXPLORER) ? (
+        <a key={m.index} href={url} target="_blank" rel="noreferrer">
+          {label} ↗
+        </a>
+      ) : (
+        m[0]
+      ),
+    );
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) parts.push(text.slice(last));
+  return <>{parts}</>;
 }
